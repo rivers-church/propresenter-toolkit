@@ -32,7 +32,21 @@
     {{range $i, $row := .Data.Rows}}
     <tr{{if $row.Image}} class="image-row"{{end}}>
       <td class="num">{{inc $i}}</td>
-      <td class="kind">{{$row.Kind}}</td>
+      <td class="kind">
+        {{if $row.KindID}}
+        <details class="reassign">
+          <summary title="Change this slide's type">{{$row.Kind}} ▾</summary>
+          <form method="post" action="/convert/{{$token}}/reassign">
+            <input type="hidden" name="idx" value="{{$i}}">
+            <select name="kind" aria-label="New slide type">
+              {{range $.Data.KindChoices}}<option value="{{.ID}}"{{if eq .ID $row.KindID}} selected{{end}}>{{.Label}}</option>{{end}}
+            </select>
+            <input type="text" name="ref" placeholder="Reference / author, or Back to what (if needed)">
+            <button class="small" type="submit">Change</button>
+          </form>
+        </details>
+        {{else}}{{$row.Kind}}{{end}}
+      </td>
       <td>{{$row.Text}}</td>
       <td>
         <form method="post" action="/convert/{{$token}}/remove">

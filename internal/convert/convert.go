@@ -55,7 +55,10 @@ type Job struct {
 // Row is one line of the review table.
 type Row struct {
 	Kind string
-	Text string
+	// KindID is the entry's kind in slides mode (parse.Kind), for the
+	// reassign menu; empty in prompts mode.
+	KindID string
+	Text   string
 	// Image marks an "Image:" line, which isn't generated; the review page
 	// highlights it so it's noticed without a separate warning.
 	Image bool
@@ -125,7 +128,7 @@ func (j *Job) Rows() []Row {
 	}
 	for _, e := range j.Entries {
 		k, t := e.Summary()
-		rows = append(rows, Row{Kind: k, Text: t, Image: e.Kind == parse.KindImage})
+		rows = append(rows, Row{Kind: k, KindID: string(e.Kind), Text: t, Image: e.Kind == parse.KindImage})
 	}
 	return rows
 }
@@ -138,6 +141,75 @@ func (j *Job) Remove(i int) {
 	if j.Mode == style.KindSlides && i >= 0 && i < len(j.Entries) {
 		j.Entries = append(j.Entries[:i], j.Entries[i+1:]...)
 	}
+}
+
+// Reassign changes slide i (slides mode) to another type, keeping its text.
+// ref is what the new type needs when the entry has none: the reference for
+// Scripture, or the slide to return to for Back to. A leading copy of ref in
+// the text ("A.W. Tozer “…”") is dropped when it becomes the reference.
+func (j *Job) Reassign(i int, kind parse.Kind, ref string) error {
+	if j.Mode != style.KindSlides || i < 0 || i >= len(j.Entries) {
+		return fmt.Errorf("no such slide")
+	}
+	e := j.Entries[i]
+	ref = strings.TrimSpace(ref)
+	var text string
+	switch e.Kind {
+	case parse.KindScripture:
+		text = e.Verse
+	case parse.KindBackTo:
+		text = e.Trigger
+	default:
+		text = e.Text
+	}
+	var n parse.Entry
+	switch kind {
+	case parse.KindTitle, parse.KindImage:
+		n = parse.Entry{Kind: kind, Text: text}
+	case parse.KindPoint:
+		label := e.Label
+		if e.Kind != parse.KindPoint || label == "" {
+			label = j.nextPointLabel()
+		}
+		n = parse.Entry{Kind: kind, Label: label, Text: text}
+	case parse.KindScripture:
+		if ref == "" {
+			ref = e.Reference
+		}
+		if ref == "" {
+			return fmt.Errorf("enter a reference or author for the scripture/quote")
+		}
+		if len(text) >= len(ref) && strings.EqualFold(text[:len(ref)], ref) {
+			text = strings.TrimSpace(strings.TrimLeft(text[len(ref):], ":"))
+		}
+		n = parse.Entry{Kind: kind, Reference: ref, Verse: text}
+	case parse.KindBackTo:
+		if ref == "" {
+			ref = e.Ref
+		}
+		if ref == "" {
+			return fmt.Errorf("enter which slide to go back to, e.g. Point 1")
+		}
+		n = parse.Entry{Kind: kind, Ref: ref, Trigger: text}
+	default:
+		return fmt.Errorf("unknown slide type %q", kind)
+	}
+	j.Entries[i] = n
+	return nil
+}
+
+// nextPointLabel is "Point N" with N one past the highest numbered point.
+func (j *Job) nextPointLabel() string {
+	max := 0
+	for _, e := range j.Entries {
+		var num int
+		if e.Kind == parse.KindPoint {
+			if _, err := fmt.Sscanf(e.Label, "Point %d", &num); err == nil && num > max {
+				max = num
+			}
+		}
+	}
+	return fmt.Sprintf("Point %d", max+1)
 }
 
 // PDFColors reports whether Prompts slides keep the PDF's own colours.

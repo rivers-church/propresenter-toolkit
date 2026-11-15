@@ -171,3 +171,8 @@ tr.image-row:hover td { background: var(--warn-bg); }
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* Review page: click a slide's type to reassign it. */
+details.reassign summary { cursor: pointer; font-weight: 500; }
+details.reassign[open] summary { margin-bottom: 6px; }
+details.reassign form { display: flex; flex-direction: column; gap: 6px; min-width: 16rem; font-weight: 400; }

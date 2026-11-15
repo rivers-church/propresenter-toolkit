@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rivers-church/propresenter-toolkit/internal/parse"
 	"github.com/rivers-church/propresenter-toolkit/internal/pro"
 	"github.com/rivers-church/propresenter-toolkit/internal/style"
 	"github.com/rivers-church/propresenter-toolkit/internal/testpdf"
@@ -133,5 +134,37 @@ func TestSlideMarkersStillWin(t *testing.T) {
 	}
 	if job.Freeform || job.PDFColors() || len(job.Prompts) != 1 {
 		t.Errorf("freeform=%v pdfColors=%v slides=%d", job.Freeform, job.PDFColors(), len(job.Prompts))
+	}
+}
+
+func TestReassign(t *testing.T) {
+	j := &Job{Mode: style.KindSlides, Entries: []parse.Entry{
+		{Kind: parse.KindPoint, Label: "Point 1", Text: "Word before wonders"},
+		{Kind: parse.KindBackTo, Ref: "Point 1", Trigger: "A.W. Tozer “We are winning them.”"},
+		{Kind: parse.KindScripture, Reference: "John 3:16 NIV", Verse: "For God so loved the world"},
+	}}
+	if err := j.Reassign(1, parse.KindScripture, ""); err == nil {
+		t.Error("back to → scripture needs a reference")
+	}
+	if err := j.Reassign(1, parse.KindScripture, "A.W. Tozer"); err != nil {
+		t.Fatal(err)
+	}
+	if e := j.Entries[1]; e.Kind != parse.KindScripture || e.Reference != "A.W. Tozer" || e.Verse != "“We are winning them.”" {
+		t.Errorf("quote = %+v", e)
+	}
+	if err := j.Reassign(2, parse.KindPoint, ""); err != nil {
+		t.Fatal(err)
+	}
+	if e := j.Entries[2]; e.Kind != parse.KindPoint || e.Label != "Point 2" || e.Text != "For God so loved the world" {
+		t.Errorf("point = %+v", e)
+	}
+	if err := j.Reassign(0, parse.KindBackTo, "Title"); err != nil || j.Entries[0].Ref != "Title" || j.Entries[0].Trigger != "Word before wonders" {
+		t.Errorf("back to = %+v, %v", j.Entries[0], err)
+	}
+	if err := j.Reassign(0, "bogus", ""); err == nil {
+		t.Error("unknown kind accepted")
+	}
+	if err := j.Reassign(9, parse.KindTitle, ""); err == nil {
+		t.Error("out-of-range index accepted")
 	}
 }

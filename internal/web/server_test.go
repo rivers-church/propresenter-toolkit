@@ -10,9 +10,12 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/rivers-church/propresenter-toolkit/internal/convert"
+	"github.com/rivers-church/propresenter-toolkit/internal/parse"
 	"github.com/rivers-church/propresenter-toolkit/internal/pb"
 	"github.com/rivers-church/propresenter-toolkit/internal/pro"
 	"github.com/rivers-church/propresenter-toolkit/internal/style"
@@ -208,5 +211,32 @@ func TestReviewHighlightsImageRows(t *testing.T) {
 	}
 	if n := strings.Count(html, `class="image-row"`); n != 1 {
 		t.Errorf("%d image rows, want 1", n)
+	}
+}
+
+func TestReviewReassign(t *testing.T) {
+	srv, err := New(Config{Styles: style.Store{Dir: t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar}
+	srv.jobs["tok"] = &jobSession{touched: time.Now(), job: &convert.Job{
+		Mode: style.KindSlides, Name: "X", StyleName: "S",
+		Entries: []parse.Entry{{Kind: parse.KindBackTo, Ref: "Point 1", Trigger: "A.W. Tozer “Hi.”"}},
+	}}
+	resp, _ := c.Get(ts.URL + "/convert/tok")
+	if b := body(t, resp); !strings.Contains(b, `class="reassign"`) || !strings.Contains(b, `value="scripture"`) {
+		t.Fatalf("review page has no reassign menu: %s", b)
+	}
+	resp, _ = c.PostForm(ts.URL+"/convert/tok/reassign", url.Values{"idx": {"0"}, "kind": {"scripture"}})
+	if b := body(t, resp); !strings.Contains(b, "enter a reference") {
+		t.Errorf("missing-reference error not shown: %s", b)
+	}
+	resp, _ = c.PostForm(ts.URL+"/convert/tok/reassign", url.Values{"idx": {"0"}, "kind": {"scripture"}, "ref": {"A.W. Tozer"}})
+	if b := body(t, resp); !strings.Contains(b, "A.W. Tozer: “Hi.”") {
+		t.Errorf("reassign didn't take: %s", b)
 	}
 }

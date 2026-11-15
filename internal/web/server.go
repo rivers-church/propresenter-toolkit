@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/rivers-church/propresenter-toolkit/internal/convert"
+	"github.com/rivers-church/propresenter-toolkit/internal/parse"
 	"github.com/rivers-church/propresenter-toolkit/internal/pb"
 	"github.com/rivers-church/propresenter-toolkit/internal/pro"
 	"github.com/rivers-church/propresenter-toolkit/internal/style"
@@ -110,6 +111,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /convert", s.convertUpload)
 	s.mux.HandleFunc("GET /convert/{token}", s.convertReview)
 	s.mux.HandleFunc("POST /convert/{token}/remove", s.convertRemove)
+	s.mux.HandleFunc("POST /convert/{token}/reassign", s.convertReassign)
 	s.mux.HandleFunc("POST /convert/{token}/download", s.convertDownload)
 
 	s.mux.HandleFunc("GET /styles", s.stylesList)
@@ -302,6 +304,13 @@ func (s *Server) convertReview(w http.ResponseWriter, r *http.Request) {
 		"Job":      js.job,
 		"Rows":     js.job.Rows(),
 		"Warnings": js.job.Warnings(),
+		"KindChoices": []struct{ ID, Label string }{
+			{string(parse.KindTitle), "Title"},
+			{string(parse.KindPoint), "Point"},
+			{string(parse.KindScripture), "Scripture / quote"},
+			{string(parse.KindBackTo), "Back to"},
+			{string(parse.KindImage), "Image (add manually)"},
+		},
 	})
 }
 
@@ -314,6 +323,28 @@ func (s *Server) convertRemove(w http.ResponseWriter, r *http.Request) {
 			js.job.Remove(idx)
 			s.mu.Unlock()
 		}
+	}
+	http.Redirect(w, r, "/convert/"+token, http.StatusSeeOther)
+}
+
+func (s *Server) convertReassign(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	js := s.job(token)
+	if js == nil {
+		redirectWith(w, r, "/", "That conversion has expired - start again.")
+		return
+	}
+	idx, err := strconv.Atoi(r.FormValue("idx"))
+	if err != nil {
+		http.Redirect(w, r, "/convert/"+token, http.StatusSeeOther)
+		return
+	}
+	s.mu.Lock()
+	err = js.job.Reassign(idx, parse.Kind(r.FormValue("kind")), r.FormValue("ref"))
+	s.mu.Unlock()
+	if err != nil {
+		redirectWith(w, r, "/convert/"+token, "Couldn't change that slide: "+err.Error())
+		return
 	}
 	http.Redirect(w, r, "/convert/"+token, http.StatusSeeOther)
 }
