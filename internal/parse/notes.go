@@ -143,10 +143,25 @@ func unquote(s string) string {
 // are returned as unrecognized rather than guessed at, so nothing silently
 // goes missing.
 func Notes(rawLines []string) (entries []Entry, unrecognized []string) {
+	return NotesWith(rawLines, nil)
+}
+
+// NotesWith is Notes with a first check for quote authors: a line on its own
+// that known reports as a person (returning their canonical name) is a
+// quotation, whatever surrounds it. Bare names that known doesn't recognise
+// still fall back to the layout heuristic. known may be nil.
+func NotesWith(rawLines []string, known func(line string) (string, bool)) (entries []Entry, unrecognized []string) {
 	var lines []string
 	for _, l := range rawLines {
 		if l = strings.TrimSpace(l); l != "" {
 			lines = append(lines, l)
+		}
+	}
+	if known != nil {
+		for i, l := range lines {
+			if name, ok := known(l); ok && !isLabelLine(l) {
+				lines[i] = name + " quote:"
+			}
 		}
 	}
 	// A bare author line ("A.W. Tozer") above an opening quote mark is a

@@ -341,3 +341,22 @@ func TestNotesBareAuthorQuote(t *testing.T) {
 		t.Errorf("quote = %+v", q)
 	}
 }
+
+func TestNotesKnownAuthor(t *testing.T) {
+	known := func(l string) (string, bool) {
+		if strings.EqualFold(l, "aw tozer") {
+			return "A.W. Tozer", true
+		}
+		return "", false
+	}
+	// Known author: a quote even though the text doesn't open with a quote mark.
+	entries, _ := NotesWith([]string{"Point 1: X", "AW Tozer", "We are winning them.", "Back to Point 1"}, known)
+	if len(entries) != 3 || entries[1].Kind != KindScripture || entries[1].Reference != "A.W. Tozer" || entries[1].Verse != "We are winning them." {
+		t.Errorf("entries = %+v", entries)
+	}
+	// Unknown author still falls back to the layout rule.
+	entries, _ = NotesWith([]string{"Point 1: X", "Back to Point 1", "C.S. Lewis", "“Hello.”"}, known)
+	if len(entries) != 3 || entries[2].Reference != "C.S. Lewis" {
+		t.Errorf("heuristic fallback: %+v", entries)
+	}
+}

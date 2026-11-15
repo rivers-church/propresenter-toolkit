@@ -34,6 +34,9 @@ type Options struct {
 	// (default parse.DefaultMaxLines).
 	MaxLines int
 	Colors   ColorMode
+	// Authors, if set, is checked first for bare quote-author lines in
+	// notes (see parse.NotesWith).
+	Authors func(line string) (string, bool)
 }
 
 // Job is a parsed PDF waiting to be reviewed and turned into a .pro.
@@ -108,7 +111,7 @@ func Parse(pdf []byte, mode style.Kind, opt Options) (*Job, error) {
 		for _, l := range lines {
 			text = append(text, l.Text())
 		}
-		entries, unrec := parse.Notes(text)
+		entries, unrec := parse.NotesWith(text, opt.Authors)
 		if len(entries) == 0 {
 			return nil, fmt.Errorf("no Title:/POINT N:/scripture labels found - is this a Notes PDF?")
 		}
@@ -196,6 +199,19 @@ func (j *Job) Reassign(i int, kind parse.Kind, ref string) error {
 	}
 	j.Entries[i] = n
 	return nil
+}
+
+// QuoteAuthors lists the people behind quote slides - scripture-style entries
+// whose reference isn't a Bible reference (no chapter:verse digits) - for the
+// quotes list to learn from.
+func (j *Job) QuoteAuthors() []string {
+	var out []string
+	for _, e := range j.Entries {
+		if e.Kind == parse.KindScripture && e.Reference != "" && !strings.ContainsAny(e.Reference, "0123456789") {
+			out = append(out, e.Reference)
+		}
+	}
+	return out
 }
 
 // nextPointLabel is "Point N" with N one past the highest numbered point.

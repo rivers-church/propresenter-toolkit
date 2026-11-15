@@ -27,6 +27,7 @@ import (
 	"github.com/rivers-church/propresenter-toolkit/internal/parse"
 	"github.com/rivers-church/propresenter-toolkit/internal/pb"
 	"github.com/rivers-church/propresenter-toolkit/internal/pro"
+	"github.com/rivers-church/propresenter-toolkit/internal/quotes"
 	"github.com/rivers-church/propresenter-toolkit/internal/style"
 )
 
@@ -41,7 +42,8 @@ const (
 // Config configures the server.
 type Config struct {
 	Styles   style.Store
-	Username string // if set (with Password), HTTP basic auth is required
+	Quotes   *quotes.Store // known quote authors; learns from downloads (optional)
+	Username string        // if set (with Password), HTTP basic auth is required
 	Password string
 	Version  string
 }
@@ -275,6 +277,9 @@ func (s *Server) convertUpload(w http.ResponseWriter, r *http.Request) {
 	if st, err := s.cfg.Styles.Load(styleName); err == nil {
 		opt.Style = st
 	}
+	if s.cfg.Quotes != nil {
+		opt.Authors = s.cfg.Quotes.Match
+	}
 	job, err := convert.Parse(data, mode, opt)
 	if err != nil {
 		redirectWith(w, r, "/", "Couldn't read that PDF: "+err.Error())
@@ -366,10 +371,14 @@ func (s *Server) convertDownload(w http.ResponseWriter, r *http.Request) {
 	js.job.DisableCopies = js.job.DefaultCopies && r.FormValue("disable_copies") != ""
 	js.job.CenterVerses = r.FormValue("center_scriptures") != ""
 	data, _, err := js.job.Build(st)
+	authors := js.job.QuoteAuthors()
 	s.mu.Unlock()
 	if err != nil {
 		redirectWith(w, r, "/convert/"+token, "Couldn't build the .pro: "+err.Error())
 		return
+	}
+	if _, err := s.cfg.Quotes.Learn(authors...); err != nil {
+		log.Printf("quotes: couldn't save authors: %v", err)
 	}
 	name := convert.FileName(js.job.Name)
 	w.Header().Set("Content-Type", "application/octet-stream")

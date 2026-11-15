@@ -19,9 +19,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/rivers-church/propresenter-toolkit/internal/quotes"
 	"github.com/rivers-church/propresenter-toolkit/internal/style"
 	"github.com/rivers-church/propresenter-toolkit/internal/web"
 )
@@ -40,6 +42,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("pptoolkit", flag.ExitOnError)
 	addr := fs.String("addr", envOr("PPT_ADDR", ":5000"), "address to listen on (env PPT_ADDR)")
 	stylesDir := fs.String("styles", envOr("PPT_STYLES_DIR", "styles"), "folder holding style profiles (env PPT_STYLES_DIR)")
+	quotesFile := fs.String("quotes", os.Getenv("PPT_QUOTES_FILE"), "CSV of known quote authors (env PPT_QUOTES_FILE; default quotes.csv beside the styles folder)")
 	auth := fs.String("auth", os.Getenv("PPT_AUTH"), `require a login, as "user:password" (env PPT_AUTH)`)
 	showVersion := fs.Bool("version", false, "print the version and exit")
 	_ = fs.Parse(args)
@@ -53,7 +56,10 @@ func run(args []string) error {
 	if err := store.Seed(style.Defaults()); err != nil {
 		return fmt.Errorf("setting up styles folder %s: %w", store.Dir, err)
 	}
-	cfg := web.Config{Styles: store, Version: version}
+	if *quotesFile == "" {
+		*quotesFile = filepath.Join(filepath.Dir(filepath.Clean(*stylesDir)), "quotes.csv")
+	}
+	cfg := web.Config{Styles: store, Quotes: &quotes.Store{Path: *quotesFile}, Version: version}
 	if *auth != "" {
 		u, p, ok := strings.Cut(*auth, ":")
 		if !ok || u == "" || p == "" {
