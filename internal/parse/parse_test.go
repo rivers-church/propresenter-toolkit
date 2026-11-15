@@ -314,3 +314,30 @@ func TestSplitVerse(t *testing.T) {
 		t.Errorf("text with no cut point was split into %d", len(got))
 	}
 }
+
+func TestNotesBareAuthorQuote(t *testing.T) {
+	entries, unrec := Notes([]string{
+		"Back to Point 1",
+		"A.W. Tozer",
+		"“…We are winning them!’ [But] winning them to",
+		"what? To true discipleship? Of course the",
+		"answer to all these questions is no.”",
+		"",
+		"Back to Point 1",
+		"the crowd shouted at Jesus Christ",
+		"“Come, follow me.”",
+	})
+	if len(unrec) != 0 || len(entries) != 3 {
+		t.Fatalf("entries = %+v, unrecognized = %q", entries, unrec)
+	}
+	if entries[2].Kind != KindBackTo {
+		t.Errorf(`"Jesus said" (lowercase word) must not become a quote: %+v`, entries[2])
+	}
+	if entries[0].Kind != KindBackTo || entries[0].Trigger != "" {
+		t.Errorf("first back-to swallowed the quote: %+v", entries[0])
+	}
+	q := entries[1]
+	if q.Kind != KindScripture || q.Reference != "A.W. Tozer" || !strings.HasPrefix(q.Verse, "“…We are winning") || !strings.HasSuffix(q.Verse, "no.”") {
+		t.Errorf("quote = %+v", q)
+	}
+}

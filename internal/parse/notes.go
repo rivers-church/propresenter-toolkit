@@ -3,6 +3,7 @@ package parse
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // Kind is the type of a parsed notes entry.
@@ -101,6 +102,38 @@ func isCapsLabel(s string) bool {
 	return m != nil && m[1] != "TITLE" && m[1] != "IMAGE" && m[1] != "SCRIPTURE"
 }
 
+// isAuthorLine reports whether s looks like a person's name on its own: a few
+// capitalised words (initials and "de", "van" etc. allowed) with no sentence
+// punctuation or label of any kind.
+func isAuthorLine(s string) bool {
+	words := strings.Fields(s)
+	if len(words) < 2 || len(words) > 6 || isLabelLine(s) || strings.ContainsAny(s, "“”\"‘’:;?!,0123456789") {
+		return false
+	}
+	for _, w := range words {
+		switch strings.ToLower(w) {
+		case "de", "da", "del", "di", "van", "von", "der", "la", "le", "of", "the", "and", "jr.", "sr.":
+			continue
+		}
+		if r := []rune(w)[0]; !unicode.IsUpper(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// endsSentence reports whether s ends with sentence punctuation, optionally
+// followed by a closing quote or bracket.
+func endsSentence(s string) bool {
+	s = strings.TrimRight(s, "”\"’')]")
+	return strings.HasSuffix(s, ".") || strings.HasSuffix(s, "!") || strings.HasSuffix(s, "?")
+}
+
+// opensQuote reports whether s begins with an opening quotation mark.
+func opensQuote(s string) bool {
+	return strings.HasPrefix(s, "“") || strings.HasPrefix(s, `"`)
+}
+
 // unquote trims surrounding quote marks from a trigger phrase.
 func unquote(s string) string {
 	return strings.TrimSpace(strings.Trim(strings.TrimSpace(s), `"“”'‘’`))
@@ -114,6 +147,17 @@ func Notes(rawLines []string) (entries []Entry, unrecognized []string) {
 	for _, l := range rawLines {
 		if l = strings.TrimSpace(l); l != "" {
 			lines = append(lines, l)
+		}
+	}
+	// A bare author line ("A.W. Tozer") above an opening quote mark is a
+	// quotation, as if it had said "A.W. Tozer quote:". To keep a name that
+	// merely wraps inside a verse out of this, the line before it must be a
+	// label or the end of a sentence.
+	for i := 0; i+1 < len(lines); i++ {
+		if isAuthorLine(lines[i]) && opensQuote(lines[i+1]) &&
+			(i == 0 || !scriptureMarkerRE.MatchString(lines[i-1])) &&
+			(i == 0 || isLabelLine(lines[i-1]) || endsSentence(lines[i-1])) {
+			lines[i] += " quote:"
 		}
 	}
 	n := len(lines)
