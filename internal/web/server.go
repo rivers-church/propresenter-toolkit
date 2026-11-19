@@ -370,6 +370,7 @@ func (s *Server) convertDownload(w http.ResponseWriter, r *http.Request) {
 	js.job.DefaultCopies = r.FormValue("default_copies") != ""
 	js.job.DisableCopies = js.job.DefaultCopies && r.FormValue("disable_copies") != ""
 	js.job.CenterVerses = r.FormValue("center_scriptures") != ""
+	js.job.RemoveLooks = r.FormValue("remove_looks") != ""
 	data, _, err := js.job.Build(st)
 	authors := js.job.QuoteAuthors()
 	s.mu.Unlock()

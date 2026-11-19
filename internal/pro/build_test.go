@@ -425,3 +425,44 @@ func TestBuildSlidesKeepsCapsAttributes(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildRemoveAudienceLooks(t *testing.T) {
+	check := func(t *testing.T, data []byte) {
+		t.Helper()
+		p, err := Parse(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.GetCues()) == 0 {
+			t.Fatal("no cues")
+		}
+		for i, c := range p.GetCues() {
+			if l := AudienceLook(c); l != nil {
+				t.Errorf("cue %d still has look %q", i, l.Name)
+			}
+			if SlideAction(c) == nil {
+				t.Errorf("cue %d lost its slide", i)
+			}
+		}
+	}
+	t.Run("slides", func(t *testing.T) {
+		st := defaultStyle(t, style.KindSlides)
+		data, _, err := BuildSlides(st, []parse.Entry{
+			{Kind: parse.KindTitle, Text: "T"},
+			{Kind: parse.KindPoint, Label: "Point 1", Text: "P"},
+			{Kind: parse.KindBackTo, Ref: "Title"},
+		}, "x", SlideOptions{DefaultCopies: true, RemoveAudienceLooks: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, data)
+	})
+	t.Run("prompts", func(t *testing.T) {
+		st := defaultStyle(t, style.KindPrompts)
+		data, err := BuildPrompts(st, []parse.PromptSlide{{{{Text: "Hello"}}}}, "x", PromptOptions{RemoveAudienceLooks: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, data)
+	})
+}

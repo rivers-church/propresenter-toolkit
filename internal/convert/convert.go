@@ -51,6 +51,7 @@ type Job struct {
 	DisableCopies bool                // slides: mark those copies disabled
 	DefaultCopies bool                // slides: also add Default-look copies of title/point slides
 	CenterVerses  bool                // slides: fit and vertically centre scripture slides
+	RemoveLooks   bool                // leave every Audience Look off the slides
 	Entries       []parse.Entry       // Mode == slides
 	Unrecognized  []string            // slides: lines that matched no label
 }
@@ -275,10 +276,10 @@ func (j *Job) Build(st *style.Profile) ([]byte, pro.Report, error) {
 		return nil, pro.Report{}, fmt.Errorf("style %q is missing templates: %s", st.Name, strings.Join(missing, ", "))
 	}
 	if j.Mode == style.KindPrompts {
-		data, err := pro.BuildPrompts(st, j.Prompts, j.Name, pro.PromptOptions{PDFColors: j.PDFColors()})
+		data, err := pro.BuildPrompts(st, j.Prompts, j.Name, pro.PromptOptions{PDFColors: j.PDFColors(), RemoveAudienceLooks: j.RemoveLooks})
 		return data, pro.Report{}, err
 	}
-	return pro.BuildSlides(st, j.Entries, j.Name, pro.SlideOptions{DefaultCopies: j.DefaultCopies, DisableCopies: j.DisableCopies, CenterScriptures: j.CenterVerses})
+	return pro.BuildSlides(st, j.Entries, j.Name, pro.SlideOptions{DefaultCopies: j.DefaultCopies, DisableCopies: j.DisableCopies, CenterScriptures: j.CenterVerses, RemoveAudienceLooks: j.RemoveLooks})
 }
 
 // FileName turns a presentation name into a safe .pro file name.

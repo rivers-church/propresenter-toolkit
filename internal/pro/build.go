@@ -46,6 +46,8 @@ func newUUID() *pb.UUID { return &pb.UUID{String_: uuid.NewString()} }
 type builder struct {
 	p     *pb.Presentation
 	group *pb.Presentation_CueGroup
+	// noLooks drops every Audience Look action from added cues.
+	noLooks bool
 }
 
 func newBuilder(name string) *builder {
@@ -58,6 +60,9 @@ func newBuilder(name string) *builder {
 
 // add gives the cue fresh identities and appends it; returns its index.
 func (b *builder) add(c *pb.Cue) int {
+	if b.noLooks {
+		removeAudienceLooks(c)
+	}
 	freshUUIDs(c)
 	b.p.Cues = append(b.p.Cues, c)
 	b.group.CueIdentifiers = append(b.group.CueIdentifiers, &pb.UUID{String_: c.GetUuid().GetString_()})
@@ -86,6 +91,17 @@ func freshUUIDs(c *pb.Cue) {
 			}
 		}
 	}
+}
+
+// removeAudienceLooks drops the cue's Audience Look actions.
+func removeAudienceLooks(c *pb.Cue) {
+	kept := c.Actions[:0]
+	for _, a := range c.GetActions() {
+		if a.GetType() != pb.Action_ACTION_TYPE_AUDIENCE_LOOK {
+			kept = append(kept, a)
+		}
+	}
+	c.Actions = kept
 }
 
 func audienceLookAction(l style.Look) *pb.Action {
@@ -180,6 +196,9 @@ type PromptOptions struct {
 	// dark-on-light-box text into black on a white highlight) instead of
 	// the style's regular/highlight colours.
 	PDFColors bool
+	// RemoveAudienceLooks leaves every Audience Look off the slides,
+	// including any the template carried.
+	RemoveAudienceLooks bool
 }
 
 // BuildPrompts makes one slide per parsed prompts section, cloning the
@@ -196,6 +215,7 @@ func BuildPrompts(st *style.Profile, slides []parse.PromptSlide, name string, op
 	highlight := st.Settings.Highlights() && !opt.PDFColors
 
 	b := newBuilder(name)
+	b.noLooks = opt.RemoveAudienceLooks
 	for n, slide := range slides {
 		cue := proto.Clone(tmpl).(*pb.Cue)
 		cue.Name = fmt.Sprintf("Slide %d", n+1)
@@ -313,6 +333,8 @@ type SlideOptions struct {
 	// CenterScriptures fits the verse box to its text and centres the
 	// verse and reference boxes together, vertically, on the slide.
 	CenterScriptures bool
+	// RemoveAudienceLooks leaves every Audience Look off the slides.
+	RemoveAudienceLooks bool
 }
 
 // lineHeightFactor is Arial's line height as a multiple of the font size,
@@ -374,12 +396,13 @@ func BuildSlides(st *style.Profile, entries []parse.Entry, name string, opt Slid
 	var rep Report
 	color := st.Settings.Regular()
 	looks := st.Settings.AudienceLooks
-	if opt.DefaultCopies {
+	if opt.DefaultCopies && !opt.RemoveAudienceLooks {
 		if l, ok := looks[style.RoleBackTo]; !ok || l.UUID == "" {
 			return nil, rep, fmt.Errorf("style %q has no Default Audience Look to put on the copies (set the “Back to” look in the Style Manager)", st.Name)
 		}
 	}
 	b := newBuilder(name)
+	b.noLooks = opt.RemoveAudienceLooks
 	byLabel := map[string]int{} // lower-cased label -> cue index, for "Back to"
 
 	// finish drops any look the template carried, adds the role's look,
