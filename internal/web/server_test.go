@@ -8,6 +8,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -352,8 +353,8 @@ func TestConvertPastedOutline(t *testing.T) {
 	}
 }
 
-// A chosen file is used instead of the box, and the old PDF form (no source
-// field at all) is untouched.
+// A chosen file is used instead of the box. (The old PDF form, with no source
+// field at all, is exercised by TestLearnStyleThenConvert and TestBadUploads.)
 func TestConvertTextFileBeatsPastedText(t *testing.T) {
 	ts, c := seededServer(t)
 	files := map[string]filePart{"textfile": {"notes.txt", []byte("\xef\xbb\xbfFrom the file.\r\n")}}
@@ -450,4 +451,46 @@ func TestConvertUnknownSource(t *testing.T) {
 	if b := body(t, postConvert(t, c, ts.URL, fields, nil)); !strings.Contains(b, "Choose PDF or Text.") {
 		t.Errorf("unknown source not reported: %s", b)
 	}
+}
+
+// A body over the limit is refused with a message saying so, for a pasted
+// text and for a PDF, rather than "choose a file first".
+func TestConvertUploadTooLarge(t *testing.T) {
+	old := maxUpload
+	maxUpload = 1 << 10
+	t.Cleanup(func() { maxUpload = old })
+	ts, c := seededServer(t)
+
+	b := body(t, postConvert(t, c, ts.URL, textFields("prompts", strings.Repeat("word ", 1000)), nil))
+	if !strings.Contains(b, "too large") {
+		t.Errorf("oversized text not refused: %s", b)
+	}
+	resp := upload(t, c, ts.URL+"/convert", map[string]string{"mode": "prompts", "style_prompts": "Message (Prompts)"}, "pdf", "big.pdf", bytes.Repeat([]byte("x"), 4096))
+	if b := body(t, resp); !strings.Contains(b, "too large") || strings.Contains(b, "choose a file first") {
+		t.Errorf("oversized PDF not refused: %s", b)
+	}
+}
+
+// With JavaScript off nothing may be hidden by the markup alone: the text
+// fields, the Slides style and the redisplayed form all have to be usable.
+func TestConvertFormWorksWithoutJavaScript(t *testing.T) {
+	ts, c := seededServer(t)
+	hidden := regexp.MustCompile(`<[a-z]+[^>]* hidden[ >]`)
+	b := body(t, mustGet(t, c, ts.URL+"/"))
+	if m := hidden.FindString(b); m != "" {
+		t.Errorf("the page hides something in its markup: %s", m)
+	}
+	fields := textFields("slides", "no labels here")
+	if m := hidden.FindString(body(t, postConvert(t, c, ts.URL, fields, nil))); m != "" {
+		t.Errorf("the redisplayed form hides something in its markup: %s", m)
+	}
+}
+
+func mustGet(t *testing.T, c *http.Client, u string) *http.Response {
+	t.Helper()
+	resp, err := c.Get(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
 }

@@ -190,3 +190,98 @@ func TestFreeformTextEmpty(t *testing.T) {
 		}
 	}
 }
+
+// slideBold lists the bold words of a slide.
+func slideBold(s PromptSlide) []string {
+	var out []string
+	for _, l := range s {
+		out = append(out, boldWords(pdftext.Line{Runs: l})...)
+	}
+	return out
+}
+
+// An editor that hard-wraps a paragraph can break a **bold** span across the
+// line break; the span must survive, and no asterisks reach the slide.
+func TestTextBoldAcrossHardWrap(t *testing.T) {
+	text := "Grace is **not something we could ever hope to earn by\n" +
+		"our own effort** but a gift we receive from the hand of a\n" +
+		"loving God who delights in giving good things to us.\n"
+	slides := FreeformText(text, FreeformOptions{Box: testBox, MaxLines: 12})
+	if len(slides) != 1 {
+		t.Fatalf("got %d slides, want the wrapped paragraph joined: %q", len(slides), slideTexts(slides))
+	}
+	if strings.Contains(slides[0].Text(), "*") {
+		t.Errorf("asterisks reached the slide: %q", slides[0].Text())
+	}
+	want := strings.Fields("not something we could ever hope to earn by our own effort")
+	if got := slideBold(slides[0]); !reflect.DeepEqual(got, want) {
+		t.Errorf("bold = %q, want %q", got, want)
+	}
+}
+
+func TestTextBoldSpanOverSeveralLines(t *testing.T) {
+	lines := TextLines("start **bold\nstill bold\nend** done\n")
+	var got []string
+	for _, l := range lines {
+		got = append(got, l.Text()+"|"+strings.Join(boldWords(l), ","))
+	}
+	want := []string{"start bold|bold", "still bold|still,bold", "end done|end"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// One line can close a span and open the next.
+func TestTextBoldCloseAndReopen(t *testing.T) {
+	lines := TextLines("a **b\nc** d **e\nf** g\n")
+	var got [][]string
+	for _, l := range lines {
+		got = append(got, boldWords(l))
+	}
+	want := [][]string{{"b"}, {"c", "e"}, {"f"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("bold per line = %q, want %q", got, want)
+	}
+}
+
+// A ** that is never closed is text, not a span that swallows what follows:
+// at the end of a block, and at the end of a long line (a whole paragraph,
+// where it's far more likely a typo than a wrapped span).
+func TestTextBoldUnclosedIsLiteral(t *testing.T) {
+	end := TextLines("a **b c\nd e\n")
+	if got := end[0].Text(); got != "a **b c" || len(boldWords(end[0])) != 0 || len(boldWords(end[1])) != 0 {
+		t.Errorf("unclosed at block end: %q bold %q / %q", got, boldWords(end[0]), boldWords(end[1]))
+	}
+
+	long := strings.Repeat("A long pasted paragraph with plenty of words in it. ", 3) + "and a stray **marker"
+	lines := TextLines(long + "\nA second **fine** paragraph.\n")
+	if !strings.HasSuffix(lines[0].Text(), "**marker") || len(boldWords(lines[0])) != 0 {
+		t.Errorf("stray ** at the end of a long line: %q bold %q", lines[0].Text(), boldWords(lines[0]))
+	}
+	if got := boldWords(lines[1]); !reflect.DeepEqual(got, []string{"fine"}) {
+		t.Errorf("the stray ** spread to the next paragraph: bold = %q", got)
+	}
+}
+
+func TestPromptsBoldAcrossLines(t *testing.T) {
+	slides := Prompts(TextLines("SLIDE 1:\nGod is **very\ngood** to us\n"), DefaultSlideMarker)
+	if len(slides) != 1 {
+		t.Fatalf("got %d slides", len(slides))
+	}
+	if got := slideBold(slides[0]); !reflect.DeepEqual(got, []string{"very", "good"}) {
+		t.Errorf("bold = %q, want [very good]", got)
+	}
+}
+
+// Short sentences one to a line, from Word or typed that way, were not wrapped
+// by an editor, however alike their widths: they must not be run together.
+func TestFreeformTextShortLinesStayLines(t *testing.T) {
+	text := "Good morning church!\nToday we continue in Daniel.\nTurn with me to Daniel 6.\n" +
+		"Daniel was a man of prayer.\nHe prayed three times a day.\n"
+	got := strings.Join(slideTexts(FreeformText(text, FreeformOptions{Box: testBox, MaxLines: 20})), " | ")
+	want := "Good morning church! / Today we continue in Daniel. / Turn with me to Daniel 6. / " +
+		"Daniel was a man of prayer. / He prayed three times a day."
+	if got != want {
+		t.Errorf("got %q\nwant %q", got, want)
+	}
+}

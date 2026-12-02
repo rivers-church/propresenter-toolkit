@@ -36,10 +36,10 @@ import (
 //go:embed templates/*.html static/*
 var assets embed.FS
 
-const (
-	maxUpload  = 64 << 20 // 64 MB
-	sessionTTL = 6 * time.Hour
-)
+const sessionTTL = 6 * time.Hour
+
+// maxUpload caps the size of an upload (a variable only so a test can lower it).
+var maxUpload int64 = 64 << 20 // 64 MB
 
 // Config configures the server.
 type Config struct {
@@ -236,8 +236,12 @@ func limitBody(w http.ResponseWriter, r *http.Request) {
 
 func readFormFile(r *http.Request, field string) ([]byte, string, error) {
 	f, hdr, err := r.FormFile(field)
-	if err != nil {
+	switch {
+	case err == nil:
+	case errors.Is(err, http.ErrMissingFile):
 		return nil, "", errors.New("choose a file first")
+	default:
+		return nil, "", uploadError(err)
 	}
 	defer f.Close()
 	data, err := io.ReadAll(f)
@@ -245,6 +249,16 @@ func readFormFile(r *http.Request, field string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	return data, hdr.Filename, nil
+}
+
+// uploadError describes why an upload couldn't be read; the usual cause is
+// a body over maxUpload.
+func uploadError(err error) error {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return fmt.Errorf("that upload is too large (the limit is %d MB)", tooBig.Limit>>20)
+	}
+	return fmt.Errorf("couldn't read that upload: %w", err)
 }
 
 func (s *Server) job(token string) *jobSession {
@@ -438,7 +452,7 @@ func textInput(r *http.Request) (string, error) {
 		// reports as missing), or a plain urlencoded post: use the box.
 		raw = []byte(r.PostFormValue("text"))
 	default:
-		return "", fmt.Errorf("couldn't read that upload: %w", err)
+		return "", uploadError(err)
 	}
 	text, err := convert.NormalizeText(raw)
 	if err != nil {

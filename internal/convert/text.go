@@ -20,9 +20,12 @@ const MaxTextBytes = 1 << 20
 var ErrNoText = errors.New("there's no text to convert - paste some or choose a file")
 
 // NormalizeText prepares typed, pasted or uploaded bytes for ParseText: it
-// strips a UTF-8 byte-order mark, makes every line ending "\n", turns the
-// odd spaces Word and Google Docs use (non-breaking, narrow, ideographic)
-// into ordinary ones, and drops control characters.
+// strips a UTF-8 byte-order mark, makes every line ending "\n" (including the
+// vertical tab Google Docs uses for a soft line break, and U+2028/U+2029),
+// turns the odd spaces Word and Google Docs use (non-breaking, narrow,
+// ideographic) into ordinary ones, and drops control characters and the
+// invisible ones (zero-width space, soft hyphen, word joiner) that would
+// otherwise make a "blank" line look like text.
 //
 // It does not guess at other encodings. A file saved as UTF-16 or Windows-1252
 // would come out as garbage that looks plausible, so it is refused with a
@@ -42,11 +45,11 @@ func NormalizeText(b []byte) (string, error) {
 	s = strings.ReplaceAll(s, "\r", "\n")
 	s = strings.Map(func(r rune) rune {
 		switch {
-		case r == '\n':
-			return r
+		case r == '\n', r == '\v', r == '\f', r == '\u0085', r == '\u2028', r == '\u2029':
+			return '\n'
 		case unicode.IsSpace(r):
 			return ' '
-		case unicode.IsControl(r):
+		case unicode.IsControl(r), r == '\u200b', r == '\u2060', r == '\ufeff', r == '\u00ad':
 			return -1
 		}
 		return r
@@ -60,7 +63,7 @@ func NormalizeText(b []byte) (string, error) {
 // ParseText reads a message given as text, in the same two modes as Parse.
 //
 // Slides expects the labelled outline (Title:, POINT N:, scripture, Back
-// to ...). Prompts expects "SLIDE N:" sections, or else plain paragraphs,
+// to ...); any ** around words is ignored. Prompts expects "SLIDE N:" sections, or else plain paragraphs,
 // which are split as free-form notes are. In Prompts, **bold** words are
 // drawn in the style's highlight colour; text has no colours of its own, so
 // the style's colours are always used.
@@ -85,7 +88,9 @@ func ParseText(text string, mode style.Kind, opt Options) (*Job, error) {
 	case style.KindSlides:
 		var lines []string
 		for l := range strings.SplitSeq(text, "\n") {
-			if l = strings.TrimSpace(l); l != "" {
+			// Bold means nothing in an outline (it has no highlighted words),
+			// but a label typed as **Title:** must still be read as a label.
+			if l = strings.TrimSpace(strings.ReplaceAll(l, "**", "")); l != "" {
 				lines = append(lines, l)
 			}
 		}

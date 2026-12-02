@@ -23,6 +23,15 @@ func TestNormalizeText(t *testing.T) {
 		{"tab", "a\tb", "a b"},
 		{"control characters dropped", "a\x00b\x07c", "abc"},
 		{"curly quotes kept", "“Hi”", "“Hi”"},
+		// Google Docs puts a vertical tab in the clipboard for Shift+Enter;
+		// treated as a space it would glue two lines into one.
+		{"vertical tab is a line break", "a\vb", "a\nb"},
+		{"form feed is a line break", "a\fb", "a\nb"},
+		{"line separator is a line break", "a\u2028b", "a\nb"},
+		{"paragraph separator is a line break", "a\u2029b", "a\nb"},
+		{"zero-width space dropped", "a\u200bb", "ab"},
+		{"soft hyphen dropped", "co\u00adoperate", "cooperate"},
+		{"word joiner and stray BOM dropped", "a\u2060b\ufeffc", "abc"},
 	}
 	for _, c := range ok {
 		got, err := NormalizeText([]byte(c.in))
@@ -84,7 +93,8 @@ func TestParseTextSlidesMatchesPDF(t *testing.T) {
 }
 
 // Blank lines between outline items (common in pasted text, never present in
-// PDF lines) mustn't hide a verse from the scripture before it.
+// PDF lines) must not change what is read. (NotesWith already skips them; this
+// pins that the text path keeps it so.)
 func TestParseTextSlidesIgnoresBlankLines(t *testing.T) {
 	spaced := strings.ReplaceAll(outline, "\n", "\n\n")
 	a, err := ParseText(outline, style.KindSlides, Options{})
@@ -197,5 +207,42 @@ func TestParseTextErrors(t *testing.T) {
 	}
 	if _, err := ParseText("hello", "bogus", Options{}); err == nil {
 		t.Error("unknown mode accepted")
+	}
+}
+
+// A paragraph break holding only an invisible character is still a blank
+// line, so it doesn't become a slide of its own.
+func TestInvisibleCharactersDoNotMakeSlides(t *testing.T) {
+	text, err := NormalizeText([]byte("First paragraph.\n\n\u200b\n\nSecond paragraph.\u2029\u2029Third one."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := ParseText(text, style.KindPrompts, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range job.Rows() {
+		got = append(got, r.Text)
+	}
+	want := []string{"First paragraph.", "Second paragraph.", "Third one."}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("slides = %q, want %q", got, want)
+	}
+}
+
+// ** means nothing in an outline, but must not stop a label being a label,
+// nor leak into the slide text.
+func TestParseTextSlidesIgnoresBold(t *testing.T) {
+	job, err := ParseText("**Title:** Hello world\n**POINT 1:** Be **bold**\n", style.KindSlides, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := job.Rows()
+	if len(rows) != 2 || rows[0].Kind != "Title" || rows[0].Text != "Hello world" || rows[1].Text != "Be bold" {
+		t.Errorf("rows = %+v", rows)
+	}
+	if len(job.Unrecognized) != 0 {
+		t.Errorf("unrecognized = %q", job.Unrecognized)
 	}
 }

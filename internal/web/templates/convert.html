@@ -47,7 +47,7 @@
     <input id="max_lines" type="number" name="max_lines" value="{{$d.MaxLines}}" min="2" max="20" class="short">
     <small class="muted">A soft limit: long paragraphs are split across slides to stay around this.</small>
   </div>
-  <div class="field" data-mode="slides" hidden>
+  <div class="field" data-mode="slides">
     <label for="style_slides">Style</label>
     <select id="style_slides" name="style_slides">
       {{range $d.SlidesStyles}}<option{{if eq . $d.StyleSlides}} selected{{end}}>{{.}}</option>{{else}}<option value="">(no slides styles yet)</option>{{end}}
@@ -64,13 +64,13 @@
     <input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf">
   </div>
 
-  <div class="field" data-source="text" hidden>
+  <div class="field" data-source="text">
     <label for="text">Message text</label>
     <textarea id="text" name="text" rows="14" spellcheck="false" placeholder="Paste the message here">{{$d.Text}}</textarea>
     <small class="muted" data-mode="prompts">Start each slide with <code>SLIDE 1:</code>, <code>SLIDE 2:</code> … or just write paragraphs: each blank-line-separated block, or each long line, becomes a slide. Put <code>**double asterisks**</code> around words to highlight them.</small>
-    <small class="muted" data-mode="slides" hidden>One item per line: <code>Title: …</code>, <code>POINT 1: …</code>, a scripture reference with its verse under it, <code>Back to Point 1 when I say: …</code>.</small>
+    <small class="muted" data-mode="slides">One item per line: <code>Title: …</code>, <code>POINT 1: …</code>, a scripture reference with its verse under it, <code>Back to Point 1 when I say: …</code>. Any <code>**</code> are ignored.</small>
   </div>
-  <div class="field" data-source="text" hidden>
+  <div class="field" data-source="text">
     <label for="textfile">Or a text file</label>
     <input id="textfile" type="file" name="textfile" accept=".txt,.md,text/plain,text/markdown">
     <small class="muted">If you choose a file, it is used instead of the box. Save it as UTF-8.</small>
@@ -80,6 +80,8 @@
 </form>
 
 <script>
+  // The fields that don't apply are hidden here, not in the markup, so with
+  // JavaScript off every field shows and the form still works.
   const form = document.querySelector('form.card');
   function sync() {
     const mode = form.querySelector('input[name=mode]:checked').value;

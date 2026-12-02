@@ -22,54 +22,129 @@ import (
 // pasted from Word or Google Docs is one long line.
 const softWrapColumn = 100
 
+// minWrapColumn is the narrowest a hard-wrapped text is taken to be. If even
+// the longest line is shorter, the lines were broken on purpose (a short
+// sentence per line), not by an editor wrapping a paragraph, so they are kept
+// as lines instead of being joined.
+const minWrapColumn = 50
+
 // TextLines splits text into lines of word runs, dropping blank lines, for
 // Prompts().
 func TextLines(text string) []pdftext.Line {
 	var out []pdftext.Line
-	for raw := range strings.SplitSeq(text, "\n") {
-		if l, ok := textLine(raw); ok {
-			out = append(out, l)
-		}
+	for _, b := range textBlocks(text) {
+		out = append(out, b...)
 	}
 	return out
 }
 
-// textLine is one line of text as runs, with its width in characters as
-// X1 (so the "does this block run the full width" test used for PDFs works
-// on text). ok is false for a blank line.
-func textLine(raw string) (pdftext.Line, bool) {
-	parts := strings.Split(raw, "**")
-	if len(parts)%2 == 0 {
-		// An odd number of ** markers: the last has no partner, so it is
-		// literal text rather than a bold toggle.
-		last := len(parts) - 1
-		parts[last-1] += "**" + parts[last]
-		parts = parts[:last]
-	}
-	var runs []pdftext.Run
-	space := false // whitespace seen since the last word
-	for i, part := range parts {
-		bold := i%2 == 1
-		if len(strings.TrimLeftFunc(part, unicode.IsSpace)) < len(part) {
-			space = true
+// textBlocks splits text at blank lines into blocks of lines of runs.
+func textBlocks(text string) [][]pdftext.Line {
+	var blocks [][]pdftext.Line
+	var raws []string
+	flush := func() {
+		if ls := textBlock(raws); len(ls) > 0 {
+			blocks = append(blocks, ls)
 		}
-		fields := strings.Fields(part)
-		for j, w := range fields {
-			// A word follows a space if one came before the part or between
-			// this word and the last; "un**believ**able" has none at all.
-			runs = append(runs, pdftext.Run{Text: w, Bold: bold, SpaceBefore: (space || j > 0) && len(runs) > 0})
-			space = false
+		raws = nil
+	}
+	for raw := range strings.SplitSeq(text, "\n") {
+		if strings.TrimSpace(raw) == "" {
+			flush()
+			continue
 		}
-		if len(strings.TrimRightFunc(part, unicode.IsSpace)) < len(part) {
-			space = true
+		raws = append(raws, raw)
+	}
+	flush()
+	return blocks
+}
+
+// textBlock turns consecutive non-blank lines into lines of runs, reading the
+// **bold** markers.
+//
+// Markers pair up within a line. A line with one marker left over opens a span
+// that continues on the next line, so bold survives a paragraph hard-wrapped
+// in the middle of it. A span is never carried past the end of the block or
+// past a long line (a paragraph's end, where a lone ** is more likely a typo
+// than a wrapped span): that leftover marker is then ordinary text.
+func textBlock(raws []string) []pdftext.Line {
+	parts := make([][]string, len(raws))
+	literal := make([][]bool, len(raws)) // literal[i][j]: marker j of line i is text, not a toggle
+	carried := false                     // an opener from an earlier line is waiting for its closer
+	var openLine, openMarker int
+	for i, raw := range raws {
+		parts[i] = strings.Split(raw, "**")
+		markers := len(parts[i]) - 1
+		literal[i] = make([]bool, markers)
+		j := 0
+		if carried && markers > 0 {
+			carried = false
+			j = 1 // the first marker closes the span carried in
+		}
+		for j+1 < markers {
+			j += 2 // the rest pair up within the line
+		}
+		if j < markers {
+			carried, openLine, openMarker = true, i, j // one left over opens a span
+		}
+		if carried && (i == len(raws)-1 || textWidth(raw) > softWrapColumn) {
+			literal[openLine][openMarker] = true
+			carried = false
 		}
 	}
-	if len(runs) == 0 {
-		return pdftext.Line{}, false
+
+	var out []pdftext.Line
+	bold := false // whether the next word is inside a span
+	for i := range raws {
+		// Fold literal markers back into the text; what is left between
+		// non-literal markers are segments that alternate bold and plain.
+		var segs []string
+		cur := parts[i][0]
+		for j := range literal[i] {
+			if literal[i][j] {
+				cur += "**" + parts[i][j+1]
+			} else {
+				segs = append(segs, cur)
+				cur = parts[i][j+1]
+			}
+		}
+		segs = append(segs, cur)
+
+		var runs []pdftext.Run
+		space := false // whitespace seen since the last word
+		for k, seg := range segs {
+			segBold := bold != (k%2 == 1)
+			if len(strings.TrimLeftFunc(seg, unicode.IsSpace)) < len(seg) {
+				space = true
+			}
+			fields := strings.Fields(seg)
+			for n, w := range fields {
+				// A word follows a space if one came before the segment or
+				// between this word and the last; "un**believ**able" has none.
+				runs = append(runs, pdftext.Run{Text: w, Bold: segBold, SpaceBefore: (space || n > 0) && len(runs) > 0})
+				space = false
+			}
+			if len(strings.TrimRightFunc(seg, unicode.IsSpace)) < len(seg) {
+				space = true
+			}
+		}
+		if len(segs)%2 == 0 {
+			bold = !bold // an odd number of toggles on this line
+		}
+		if len(runs) == 0 {
+			continue
+		}
+		l := pdftext.Line{Runs: runs, Size: 1}
+		l.X1 = float64(utf8.RuneCountInString(l.Text()))
+		out = append(out, l)
 	}
-	l := pdftext.Line{Runs: runs, Size: 1}
-	l.X1 = float64(utf8.RuneCountInString(l.Text()))
-	return l, true
+	return out
+}
+
+// textWidth is the width of a line in characters, ignoring bold markers and
+// runs of spaces, as it will be once it is split into words.
+func textWidth(raw string) int {
+	return utf8.RuneCountInString(strings.Join(strings.Fields(strings.ReplaceAll(raw, "**", "")), " "))
 }
 
 // FreeformText turns text with no "SLIDE N:" markers into slides, much as
@@ -81,58 +156,47 @@ func textLine(raw string) (pdftext.Line, bool) {
 //     so it ends its block and is split at sentence ends if it is too long;
 //   - a block of shorter lines that run close to the same width was wrapped
 //     by an editor, so it is joined into one paragraph; other blocks (a
-//     centred heading, ALL CAPS lines, a list) keep their line breaks.
+//     centred heading, ALL CAPS lines, short sentences one to a line) keep
+//     their line breaks.
 func FreeformText(text string, opt FreeformOptions) []PromptSlide {
 	if opt.MaxLines <= 0 {
 		opt.MaxLines = DefaultMaxLines
 	}
 	var blocks [][]pdftext.Line
-	var cur []pdftext.Line
-	flush := func() {
-		if len(cur) > 0 {
-			blocks = append(blocks, cur)
-			cur = nil
-		}
-	}
 	column := 0.0
-	for raw := range strings.SplitSeq(text, "\n") {
-		l, ok := textLine(raw)
-		if !ok {
-			flush()
-			continue
+	for _, tb := range textBlocks(text) {
+		var cur []pdftext.Line
+		flush := func() {
+			if len(cur) > 0 {
+				blocks = append(blocks, cur)
+				cur = nil
+			}
 		}
-		if l.X1 > softWrapColumn {
-			flush()
-			blocks = append(blocks, []pdftext.Line{l})
-			continue
+		for _, l := range tb {
+			if l.X1 > softWrapColumn {
+				flush()
+				blocks = append(blocks, []pdftext.Line{l})
+				continue
+			}
+			// Only editor-wrapped lines set the width a "full" line is judged
+			// against, so a long pasted paragraph elsewhere doesn't make
+			// every hard-wrapped block look ragged.
+			column = max(column, l.X1)
+			cur = append(cur, l)
 		}
-		// Only editor-wrapped lines set the width a "full" line is judged
-		// against, so a long pasted paragraph elsewhere doesn't make
-		// every hard-wrapped block look ragged.
-		column = max(column, l.X1)
-		cur = append(cur, l)
+		flush()
 	}
-	flush()
 	if len(blocks) == 0 {
 		return nil
 	}
 	isFlowing := func(b []pdftext.Line) bool {
 		if len(b) == 1 {
-			// A lone line is either a whole paragraph (flow it, so a long
-			// one is cut at sentence ends rather than mid-sentence) or a
-			// heading in capitals (keep it as it is).
-			return hasLower(b[0].Text())
-		}
-		return flowing(b, column)
-	}
-	return slidesFromBlocks(blocks, 1, isFlowing, opt)
-}
-
-func hasLower(s string) bool {
-	for _, r := range s {
-		if unicode.IsLower(r) {
+			// A lone line is a paragraph: flow it, so a long one is cut at
+			// sentence ends rather than mid-sentence. One that fits comes out
+			// the same either way.
 			return true
 		}
+		return column >= minWrapColumn && flowing(b, column)
 	}
-	return false
+	return slidesFromBlocks(blocks, 1, isFlowing, opt)
 }

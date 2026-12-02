@@ -53,15 +53,16 @@ download a `.pro`. There are two modes:
 box, or upload a `.txt` or `.md` file (the file is used if you do both). Both
 modes work:
 
-- **Slides**: one item per line, with the labels in the table above.
+- **Slides**: one item per line, with the labels in the table above (any
+  `**` is ignored).
 - **Prompts**: sections starting `SLIDE 1:`, `SLIDE 2:` … (in capitals), or,
   with none, plain paragraphs. A block of lines between blank lines becomes a
   slide, and so does each long line, so text pasted from Word or Google Docs
   (which has no blank line between paragraphs) works too. Long paragraphs are
   split at sentence ends, to the same **Lines per slide** limit. Put
   `**double asterisks**` around words to highlight them in the style's
-  highlight colour. Text has no colours of its own, so the style's are always
-  used.
+  highlight colour; a span may run over a line break. Text has no colours of
+  its own, so the style's are always used.
 
 The text must be UTF-8 (the usual "Save as" default); a UTF-16 or Windows-1252
 file is refused with a message rather than guessed at. The limit is 1 MB. If a
