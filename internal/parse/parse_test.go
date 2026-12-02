@@ -360,3 +360,60 @@ func TestNotesKnownAuthor(t *testing.T) {
 		t.Errorf("heuristic fallback: %+v", entries)
 	}
 }
+
+// "Point 1" on a line of its own, with the point on the line below, is a
+// label like "POINT 1:" is. Without it the scripture before it swallowed the
+// label and the point's text as more of the verse.
+func TestNotesPointLabelOnItsOwnLine(t *testing.T) {
+	lines := []string{
+		"Romans 8:1 ESV",
+		`"There is therefore now no condemnation for those who are in Christ Jesus."`,
+		"Point 1",
+		"Because Jesus died and rose, we will too. ",
+		"POINT 2:",
+		"Even in death, we remain united to Christ.",
+		"condition 3",
+		"When Christ returns,",
+		"we will all be gathered home.",
+		"Point 4: Same-line text still works",
+	}
+	entries, unrec := Notes(lines)
+	if len(unrec) != 0 {
+		t.Errorf("unrecognized = %q", unrec)
+	}
+	type pt struct{ label, text string }
+	var got []pt
+	for _, e := range entries {
+		if e.Kind == KindPoint {
+			got = append(got, pt{e.Label, e.Text})
+		}
+	}
+	want := []pt{
+		{"Point 1", "Because Jesus died and rose, we will too."},
+		{"Point 2", "Even in death, we remain united to Christ."},
+		{"Condition 3", "When Christ returns, we will all be gathered home."},
+		{"Point 4", "Same-line text still works"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("points = %q, want %q", got, want)
+	}
+	if len(entries) == 0 || entries[0].Kind != KindScripture || strings.Contains(entries[0].Verse, "Point") || strings.Contains(entries[0].Verse, "Because") {
+		t.Errorf("the verse took in the point: %+v", entries[0])
+	}
+}
+
+// Only a line that is a label is a label: "point 1" inside a sentence, or a
+// longer line starting with the word, stays part of the text around it.
+func TestNotesPointWordInsideTextIsNotALabel(t *testing.T) {
+	entries, _ := Notes([]string{
+		"Romans 8:1 ESV",
+		"Paul makes point 1 clear: there is no",
+		"condemnation. Points 1 and 2 follow.",
+	})
+	if len(entries) != 1 || entries[0].Kind != KindScripture {
+		t.Fatalf("entries = %+v", entries)
+	}
+	if v := entries[0].Verse; !strings.Contains(v, "point 1 clear") || !strings.Contains(v, "Points 1 and 2") {
+		t.Errorf("verse lost text: %q", v)
+	}
+}

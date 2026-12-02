@@ -2,6 +2,7 @@ package convert
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -241,6 +242,43 @@ func TestParseTextSlidesIgnoresBold(t *testing.T) {
 	rows := job.Rows()
 	if len(rows) != 2 || rows[0].Kind != "Title" || rows[0].Text != "Hello world" || rows[1].Text != "Be bold" {
 		t.Errorf("rows = %+v", rows)
+	}
+	if len(job.Unrecognized) != 0 {
+		t.Errorf("unrecognized = %q", job.Unrecognized)
+	}
+}
+
+// A real outline typed with scripture (reference line, then the quoted verse)
+// and each point as "Point N" on one line and its text on the next. Every
+// point must be a slide of its own, in order, and none may end up inside the
+// verse before it.
+func TestParseTextOutlineWithPointsOnTheirOwnLines(t *testing.T) {
+	raw, err := os.ReadFile("testdata/hope-outline.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := NormalizeText(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := ParseText(text, style.KindSlides, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, r := range job.Rows() {
+		kinds = append(kinds, r.Kind)
+		if r.Kind == "Scripture" && (strings.Contains(r.Text, "Point ") || strings.Contains(r.Text, "Because Jesus died")) {
+			t.Errorf("a point leaked into a scripture slide: %q", r.Text)
+		}
+	}
+	want := []string{"Scripture", "Scripture", "Scripture", "Scripture", "Scripture", "Point 1",
+		"Scripture", "Point 2", "Point 3", "Scripture", "Scripture"}
+	if !reflect.DeepEqual(kinds, want) {
+		t.Errorf("slide kinds = %q\n want %q", kinds, want)
+	}
+	if rows := job.Rows(); len(rows) == len(want) && rows[5].Text != "Because Jesus died and rose, we will too." {
+		t.Errorf("Point 1 text = %q", rows[5].Text)
 	}
 	if len(job.Unrecognized) != 0 {
 		t.Errorf("unrecognized = %q", job.Unrecognized)

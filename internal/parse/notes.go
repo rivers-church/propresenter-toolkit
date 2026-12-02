@@ -66,7 +66,9 @@ var (
 		`(\d+:\d+(?:\s*[-–]\s*\d+(?::\d+)?)?` + // 17:1, 17:1-5, 3:1–4:2
 		`(?:\s*,\s*\d+(?::\d+)?(?:\s*[-–]\s*\d+(?::\d+)?)?)*)` + // ,8-16 ,24
 		`\s*\(?([A-Za-z]{2,6})?\)?(?:\s+(?:it\s+)?says)?\s*:?$`)
-	pointRE = regexp.MustCompile(`(?i)^(SUB\s?POINT|POINT|CONDITION|DRIVEN)\s+(\d+)\s*(?::\s*(.*)|\s+(.+))$`)
+	// The text may follow on the same line ("POINT 1: …", "POINT 1 …"), or be
+	// on the lines below: "POINT 1:" or just "Point 1" on a line of its own.
+	pointRE = regexp.MustCompile(`(?i)^(SUB\s?POINT|POINT|CONDITION|DRIVEN)\s+(\d+)\s*(?::\s*(.*)|\s+(.+))?$`)
 	// Any other ALL-CAPS label, e.g. "TRUTH: Sin is a momentum killer".
 	capsLabelRE = regexp.MustCompile(`^([A-Z]{3,})(?:\s+(\d+))?\s*:\s*(.+)$`)
 	// "Scripture:" on a line of its own introduces a reference on the next
