@@ -46,6 +46,7 @@ type Job struct {
 	Name          string
 	Prompts       []parse.PromptSlide // Mode == prompts
 	Freeform      bool                // prompts: no SLIDE markers, split by layout
+	FromText      bool                // typed or pasted text rather than a PDF
 	MaxLines      int                 // prompts: soft line limit used for freeform
 	Colors        ColorMode           // prompts
 	DisableCopies bool                // slides: mark those copies disabled
@@ -80,24 +81,12 @@ func Parse(pdf []byte, mode style.Kind, opt Options) (*Job, error) {
 		if err != nil {
 			return nil, err
 		}
-		job := &Job{Mode: mode, Colors: opt.Colors, MaxLines: opt.MaxLines}
-		if job.Colors == "" {
-			job.Colors = ColorsAuto
-		}
-		if job.MaxLines <= 0 {
-			job.MaxLines = parse.DefaultMaxLines
-		}
+		job := newPromptsJob(opt)
 		job.Prompts = parse.Prompts(lines, parse.DefaultSlideMarker)
 		if len(job.Prompts) == 0 {
 			// No SLIDE markers: split by the document's own layout.
-			box := defaultBox
-			if opt.Style != nil {
-				if b, err := pro.TextBox(opt.Style); err == nil && b.Width > 0 && b.FontSize > 0 {
-					box = b
-				}
-			}
 			job.Freeform = true
-			job.Prompts = parse.Freeform(lines, parse.FreeformOptions{Box: box, MaxLines: job.MaxLines})
+			job.Prompts = parse.Freeform(lines, freeformOptions(job, opt))
 		}
 		if len(job.Prompts) == 0 {
 			return nil, fmt.Errorf("no text found in that PDF - is it a scanned image?")
@@ -119,6 +108,30 @@ func Parse(pdf []byte, mode style.Kind, opt Options) (*Job, error) {
 		return &Job{Mode: mode, Entries: entries, Unrecognized: unrec}, nil
 	}
 	return nil, fmt.Errorf("unknown mode %q", mode)
+}
+
+// newPromptsJob starts a Prompts job with the options' defaults filled in.
+func newPromptsJob(opt Options) *Job {
+	job := &Job{Mode: style.KindPrompts, Colors: opt.Colors, MaxLines: opt.MaxLines}
+	if job.Colors == "" {
+		job.Colors = ColorsAuto
+	}
+	if job.MaxLines <= 0 {
+		job.MaxLines = parse.DefaultMaxLines
+	}
+	return job
+}
+
+// freeformOptions sizes free-form splitting to the style's text box, or to
+// the Message template's if there is no style.
+func freeformOptions(job *Job, opt Options) parse.FreeformOptions {
+	box := defaultBox
+	if opt.Style != nil {
+		if b, err := pro.TextBox(opt.Style); err == nil && b.Width > 0 && b.FontSize > 0 {
+			box = b
+		}
+	}
+	return parse.FreeformOptions{Box: box, MaxLines: job.MaxLines}
 }
 
 // Rows describes the job for review.
@@ -238,8 +251,12 @@ func (j *Job) PDFColors() bool {
 func (j *Job) Warnings() []string {
 	var w []string
 	if j.Freeform {
-		w = append(w, fmt.Sprintf("No “SLIDE 1:” markers found, so slides were split using the PDF's own paragraphs "+
-			"(each block of lines is a slide, long ones split to about %d lines). Remove or tidy any you don't want.", j.MaxLines))
+		source := "the PDF's own paragraphs (each block of lines is a slide"
+		if j.FromText {
+			source = "your paragraphs (each block of lines between blank lines, or each long line, is a slide"
+		}
+		w = append(w, fmt.Sprintf("No “SLIDE 1:” markers found, so slides were split using %s, "+
+			"long ones split to about %d lines). Remove or tidy any you don't want.", source, j.MaxLines))
 	}
 	if len(j.Unrecognized) > 0 {
 		w = append(w, "Lines not recognised (skipped): "+strings.Join(j.Unrecognized, "; "))

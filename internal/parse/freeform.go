@@ -73,11 +73,21 @@ func Freeform(lines []pdftext.Line, opt FreeformOptions) []PromptSlide {
 		blocks[len(blocks)-1] = append(blocks[len(blocks)-1], l)
 	}
 
+	return slidesFromBlocks(blocks, body, func(b []pdftext.Line) bool { return flowing(b, column) }, opt)
+}
+
+// slidesFromBlocks turns blocks of lines into slides: a flowing block (one
+// that isFlowing says is running text) is joined into a paragraph and
+// split at sentence ends, any other block keeps its lines, and a block made
+// only of larger-than-body headings waits to be put at the top of the block
+// after it. It is shared by Freeform (blocks found from PDF layout) and
+// FreeformText (blocks found from blank lines).
+func slidesFromBlocks(blocks [][]pdftext.Line, body float64, isFlowing func([]pdftext.Line) bool, opt FreeformOptions) []PromptSlide {
 	var slides []PromptSlide
 	var heading [][]pdftext.Run // a heading-only block waiting for the next block
 	for _, b := range blocks {
 		var bs []PromptSlide
-		if flowing(b, column) {
+		if isFlowing(b) {
 			bs = splitParagraph(joinLines(b), opt)
 		} else {
 			var ls [][]pdftext.Run
