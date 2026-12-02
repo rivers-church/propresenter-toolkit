@@ -1,5 +1,5 @@
-// Package web is the browser front end: Convert (PDF -> .pro) and the
-// Style Manager (learn a style from an example .pro).
+// Package web is the browser front end: Convert (a PDF, or the message as
+// text, -> .pro) and the Style Manager (learn a style from an example .pro).
 //
 // Everything - templates, CSS - is embedded, so the binary is the whole
 // app. In-progress conversions live in memory; styles are JSON files on disk.
@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/rivers-church/propresenter-toolkit/internal/convert"
 	"github.com/rivers-church/propresenter-toolkit/internal/parse"
@@ -170,13 +172,21 @@ type page struct {
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name, title, nav string, data any) {
+	s.renderStatus(w, r, http.StatusOK, name, title, nav, data)
+}
+
+// renderStatus is render with a status code and, optionally, notices to show
+// along with any that arrived by redirect. A form that failed validation uses
+// it to redisplay itself (with what was typed) instead of redirecting.
+func (s *Server) renderStatus(w http.ResponseWriter, r *http.Request, status int, name, title, nav string, data any, notices ...string) {
 	t, ok := s.pages[name]
 	if !ok {
 		http.Error(w, "no such page", http.StatusInternalServerError)
 		return
 	}
-	p := page{Title: title, Nav: nav, Flash: takeFlash(w, r), Version: s.cfg.Version, Data: data}
+	p := page{Title: title, Nav: nav, Flash: append(takeFlash(w, r), notices...), Version: s.cfg.Version, Data: data}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	if err := t.Execute(w, p); err != nil {
 		log.Printf("render %s: %v", name, err)
 	}
@@ -214,7 +224,17 @@ func newToken() string {
 }
 
 func readUpload(w http.ResponseWriter, r *http.Request, field string) ([]byte, string, error) {
+	limitBody(w, r)
+	return readFormFile(r, field)
+}
+
+// limitBody caps the size of an upload. It must run before the form is
+// first read.
+func limitBody(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+}
+
+func readFormFile(r *http.Request, field string) ([]byte, string, error) {
 	f, hdr, err := r.FormFile(field)
 	if err != nil {
 		return nil, "", errors.New("choose a file first")
@@ -249,25 +269,104 @@ func (s *Server) learner(token string) *styleSession {
 
 // ---------------------------------------------------------------- convert --
 
-func (s *Server) convertForm(w http.ResponseWriter, r *http.Request) {
-	prompts, _ := s.cfg.Styles.ListKind(style.KindPrompts)
-	slides, _ := s.cfg.Styles.ListKind(style.KindSlides)
-	s.render(w, r, "convert", "Convert", "convert", map[string]any{
-		"PromptsStyles": prompts,
-		"SlidesStyles":  slides,
-	})
+// convertFormData is what the Convert form shows: the styles to pick from
+// and the form's own values, which are the defaults on a fresh visit and
+// what was typed when a text submission is shown again with an error.
+type convertFormData struct {
+	PromptsStyles []string
+	SlidesStyles  []string
+
+	Source       string // "pdf" or "text"
+	Mode         string // "prompts" or "slides"
+	StylePrompts string
+	StyleSlides  string
+	Colors       string
+	MaxLines     int
+	Name         string
+	Text         string
 }
 
+func (s *Server) convertFormDefaults() convertFormData {
+	prompts, _ := s.cfg.Styles.ListKind(style.KindPrompts)
+	slides, _ := s.cfg.Styles.ListKind(style.KindSlides)
+	return convertFormData{
+		PromptsStyles: prompts,
+		SlidesStyles:  slides,
+		Source:        sourcePDF,
+		Mode:          string(style.KindPrompts),
+		Colors:        string(convert.ColorsAuto),
+		MaxLines:      parse.DefaultMaxLines,
+		Name:          "My Message",
+	}
+}
+
+func (s *Server) convertForm(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "convert", "Convert", "convert", s.convertFormDefaults())
+}
+
+// The Convert form's two sources for the message.
+const (
+	sourcePDF  = "pdf"
+	sourceText = "text"
+)
+
 func (s *Server) convertUpload(w http.ResponseWriter, r *http.Request) {
-	data, _, err := readUpload(w, r, "pdf")
-	if err != nil {
-		redirectWith(w, r, "/", err.Error())
-		return
+	limitBody(w, r)
+	source := r.FormValue("source")
+	if source == "" {
+		source = sourcePDF
 	}
 	mode := style.Kind(r.FormValue("mode"))
+
+	// A problem with pasted text is shown on the form again, text intact, so a
+	// long message isn't lost to a missing style or a typo in a label. A
+	// problem with a PDF redirects, as the file can't be put back anyway.
+	fail := func(msg string) {
+		msg = sentence(msg)
+		if source != sourceText {
+			redirectWith(w, r, "/", msg)
+			return
+		}
+		form := s.convertFormDefaults()
+		form.Source = sourceText
+		if mode == style.KindPrompts || mode == style.KindSlides {
+			form.Mode = string(mode)
+		}
+		form.StylePrompts, form.StyleSlides = r.FormValue("style_prompts"), r.FormValue("style_slides")
+		form.Colors = r.FormValue("colors")
+		if n, err := strconv.Atoi(r.FormValue("max_lines")); err == nil && n > 0 {
+			form.MaxLines = n
+		}
+		if name := strings.TrimSpace(r.FormValue("name")); name != "" {
+			form.Name = name
+		}
+		form.Text = r.PostFormValue("text")
+		s.renderStatus(w, r, http.StatusUnprocessableEntity, "convert", "Convert", "convert", form, msg)
+	}
+
+	var pdf []byte
+	var text string
+	switch source {
+	case sourcePDF:
+		var err error
+		if pdf, _, err = readFormFile(r, "pdf"); err != nil {
+			fail(err.Error())
+			return
+		}
+	case sourceText:
+		var err error
+		if text, err = textInput(r); err != nil {
+			fail(err.Error())
+			return
+		}
+	default:
+		fail("choose PDF or Text.")
+		return
+	}
+
 	styleName := r.FormValue("style_" + string(mode))
 	if styleName == "" {
-		redirectWith(w, r, "/", "Choose a style first (or make one in the Style Manager).")
+		fail("Choose a style first (or make one in the Style Manager).")
 		return
 	}
 	opt := convert.Options{Colors: convert.ColorMode(r.FormValue("colors"))}
@@ -280,10 +379,24 @@ func (s *Server) convertUpload(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Quotes != nil {
 		opt.Authors = s.cfg.Quotes.Match
 	}
-	job, err := convert.Parse(data, mode, opt)
-	if err != nil {
-		redirectWith(w, r, "/", "Couldn't read that PDF: "+err.Error())
-		return
+	var job *convert.Job
+	var err error
+	if source == sourceText {
+		job, err = convert.ParseText(text, mode, opt)
+		if errors.Is(err, convert.ErrNoText) {
+			fail(err.Error())
+			return
+		}
+		if err != nil {
+			fail("couldn't read that text: " + err.Error())
+			return
+		}
+	} else {
+		job, err = convert.Parse(pdf, mode, opt)
+		if err != nil {
+			fail("Couldn't read that PDF: " + err.Error())
+			return
+		}
 	}
 	job.StyleName = styleName
 	job.Name = strings.TrimSpace(r.FormValue("name"))
@@ -295,6 +408,46 @@ func (s *Server) convertUpload(w http.ResponseWriter, r *http.Request) {
 	s.jobs[token] = &jobSession{job: job, touched: time.Now()}
 	s.mu.Unlock()
 	http.Redirect(w, r, "/convert/"+token, http.StatusSeeOther)
+}
+
+// sentence capitalises the first letter of an error message for display.
+func sentence(s string) string {
+	if s == "" {
+		return s
+	}
+	r, n := utf8.DecodeRuneInString(s)
+	return string(unicode.ToUpper(r)) + s[n:]
+}
+
+// textInput is the message as typed: an uploaded text file if one was
+// chosen, otherwise the pasted box. It is normalised, so a problem with the
+// text (not UTF-8, empty, too long) is reported here.
+func textInput(r *http.Request) (string, error) {
+	var raw []byte
+	f, _, err := r.FormFile("textfile")
+	switch {
+	case err == nil:
+		defer f.Close()
+		// One byte over the limit is enough to be refused, without reading
+		// the whole of a file that was chosen by mistake.
+		if raw, err = io.ReadAll(io.LimitReader(f, convert.MaxTextBytes+1)); err != nil {
+			return "", fmt.Errorf("couldn't read that file: %w", err)
+		}
+	case errors.Is(err, http.ErrMissingFile), errors.Is(err, http.ErrNotMultipart):
+		// No file chosen (a browser sends an empty file part, which Go
+		// reports as missing), or a plain urlencoded post: use the box.
+		raw = []byte(r.PostFormValue("text"))
+	default:
+		return "", fmt.Errorf("couldn't read that upload: %w", err)
+	}
+	text, err := convert.NormalizeText(raw)
+	if err != nil {
+		if errors.Is(err, convert.ErrNoText) {
+			return "", err
+		}
+		return "", fmt.Errorf("couldn't read that text: %w", err)
+	}
+	return text, nil
 }
 
 func (s *Server) convertReview(w http.ResponseWriter, r *http.Request) {

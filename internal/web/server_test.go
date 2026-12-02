@@ -240,3 +240,214 @@ func TestReviewReassign(t *testing.T) {
 		t.Errorf("reassign didn't take: %s", b)
 	}
 }
+
+// ------------------------------------------------------------- text input --
+
+func seededServer(t *testing.T) (*httptest.Server, *http.Client) {
+	t.Helper()
+	store := style.Store{Dir: t.TempDir()}
+	if err := store.Seed(style.Defaults()); err != nil {
+		t.Fatal(err)
+	}
+	return newTestServer(t, Config{Styles: store})
+}
+
+type filePart struct {
+	name string
+	data []byte
+}
+
+// postConvert submits the Convert form as a browser does: multipart, with an
+// empty file part for any file input left unchosen.
+func postConvert(t *testing.T, c *http.Client, base string, fields map[string]string, files map[string]filePart) *http.Response {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		_ = mw.WriteField(k, v)
+	}
+	for _, field := range []string{"pdf", "textfile"} {
+		f := files[field]
+		fw, _ := mw.CreateFormFile(field, f.name)
+		_, _ = fw.Write(f.data)
+	}
+	_ = mw.Close()
+	resp, err := c.Post(base+"/convert", mw.FormDataContentType(), &buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+func textFields(mode, text string) map[string]string {
+	return map[string]string{
+		"source": "text", "mode": mode, "text": text, "name": "Sunday", "max_lines": "7", "colors": "auto",
+		"style_prompts": "Message (Prompts)", "style_slides": "2026-09-27 (Slides)",
+	}
+}
+
+func TestConvertFormOffersText(t *testing.T) {
+	ts, c := newTestServer(t, Config{})
+	resp, _ := c.Get(ts.URL + "/")
+	b := body(t, resp)
+	for _, want := range []string{"Convert a message", `name="source" value="pdf" checked`, `name="source" value="text"`,
+		`<textarea id="text" name="text"`, `name="textfile"`, `name="pdf"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("Convert page lacks %q", want)
+		}
+	}
+}
+
+// Pasting a SLIDE script gives the review page, and downloading it highlights
+// the **bold** word in the style's emphasis colour.
+func TestConvertPastedPromptsScript(t *testing.T) {
+	ts, c := seededServer(t)
+	text := "Notes\nSLIDE 1:\nWe are **SAVED**\nSLIDE 2:\nBy grace\n"
+	resp := postConvert(t, c, ts.URL, textFields("prompts", text), nil)
+	review := body(t, resp)
+	if !strings.Contains(review, "2 slides found") || !strings.Contains(review, "We are SAVED") || strings.Contains(review, "**") {
+		t.Fatalf("review page wrong: %s", review)
+	}
+	token := strings.TrimPrefix(resp.Request.URL.Path, "/convert/")
+	resp, _ = c.PostForm(ts.URL+"/convert/"+token+"/download", nil)
+	if cd := resp.Header.Get("Content-Disposition"); !strings.Contains(cd, "Sunday.pro") {
+		t.Errorf("Content-Disposition = %q", cd)
+	}
+	p, err := pro.Parse([]byte(body(t, resp)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.GetCues()) != 2 {
+		t.Fatalf("got %d cues, want 2", len(p.GetCues()))
+	}
+	rtfData := string(pro.SlideAction(p.GetCues()[0]).GetSlide().GetPresentation().GetBaseSlide().GetElements()[0].GetElement().GetText().GetRtfData())
+	if !strings.Contains(rtfData, `\cf2 SAVED`) || strings.Contains(rtfData, `\cf2 We`) {
+		t.Errorf("only the bold word should be highlighted: %s", rtfData)
+	}
+}
+
+func TestConvertPastedFreeformNotes(t *testing.T) {
+	ts, c := seededServer(t)
+	text := "He is the God of process.\n\nHe holds the whole story in his hands.\n"
+	resp := postConvert(t, c, ts.URL, textFields("prompts", text), nil)
+	review := body(t, resp)
+	if !strings.Contains(review, "2 slides found") || !strings.Contains(review, "your paragraphs") || strings.Contains(review, "the PDF") {
+		t.Errorf("free-form text review wrong: %s", review)
+	}
+}
+
+func TestConvertPastedOutline(t *testing.T) {
+	ts, c := seededServer(t)
+	text := "Title: The Wall\n\nPOINT 1: Remember\nEphesians 2:1-10 (NIV)\nFor it is by grace you have been saved.\n"
+	resp := postConvert(t, c, ts.URL, textFields("slides", text), nil)
+	review := body(t, resp)
+	if !strings.Contains(review, "3 slides found") || !strings.Contains(review, "Ephesians 2:1-10 NIV") {
+		t.Fatalf("outline review wrong: %s", review)
+	}
+	token := strings.TrimPrefix(resp.Request.URL.Path, "/convert/")
+	resp, _ = c.PostForm(ts.URL+"/convert/"+token+"/download", nil)
+	p, err := pro.Parse([]byte(body(t, resp)))
+	if err != nil || len(p.GetCues()) < 3 {
+		t.Fatalf("download: %d cues, %v", len(p.GetCues()), err)
+	}
+}
+
+// A chosen file is used instead of the box, and the old PDF form (no source
+// field at all) is untouched.
+func TestConvertTextFileBeatsPastedText(t *testing.T) {
+	ts, c := seededServer(t)
+	files := map[string]filePart{"textfile": {"notes.txt", []byte("\xef\xbb\xbfFrom the file.\r\n")}}
+	resp := postConvert(t, c, ts.URL, textFields("prompts", "Pasted words."), files)
+	review := body(t, resp)
+	if !strings.Contains(review, "From the file.") || strings.Contains(review, "Pasted words.") {
+		t.Errorf("file should win over the box: %s", review)
+	}
+}
+
+// A plain urlencoded post (not what a browser sends, but what curl does) works.
+func TestConvertTextUrlencoded(t *testing.T) {
+	ts, c := seededServer(t)
+	v := url.Values{}
+	for k, val := range textFields("prompts", "Just one paragraph.") {
+		v.Set(k, val)
+	}
+	resp, _ := c.PostForm(ts.URL+"/convert", v)
+	if b := body(t, resp); !strings.Contains(b, "1 slides found") {
+		t.Errorf("urlencoded text post failed: %s", b)
+	}
+}
+
+// When text can't be converted the form comes back with the text in it, so a
+// long message isn't lost.
+func TestConvertTextErrorsKeepTheText(t *testing.T) {
+	ts, c := seededServer(t)
+	cases := []struct {
+		name    string
+		mode    string
+		text    string
+		tweak   func(map[string]string)
+		files   map[string]filePart
+		wantMsg string
+	}{
+		{"no style chosen", "prompts", "Keep me.", func(f map[string]string) { f["style_prompts"] = "" }, nil, "Choose a style first"},
+		{"outline without labels", "slides", "Keep me.\nNo labels here.", nil, nil, "Couldn&#39;t read that text"},
+		{"not UTF-8 file", "prompts", "Keep me.", nil, map[string]filePart{"textfile": {"w.txt", []byte("It\x92s")}}, "UTF-8"},
+	}
+	for _, tc := range cases {
+		fields := textFields(tc.mode, tc.text)
+		fields["name"] = "Kept Name"
+		fields["max_lines"] = "9"
+		if tc.tweak != nil {
+			tc.tweak(fields)
+		}
+		resp := postConvert(t, c, ts.URL, fields, tc.files)
+		b := body(t, resp)
+		if resp.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("%s: status %d, want 422", tc.name, resp.StatusCode)
+		}
+		for _, want := range []string{tc.wantMsg, ">" + tc.text + "</textarea>", `value="Kept Name"`, `value="9"`, `name="source" value="text" checked`} {
+			if !strings.Contains(b, want) {
+				t.Errorf("%s: page lacks %q", tc.name, want)
+			}
+		}
+		if tc.mode == "slides" && !strings.Contains(b, `name="mode" value="slides" checked`) {
+			t.Errorf("%s: mode not kept", tc.name)
+		}
+	}
+}
+
+func TestConvertTextEmpty(t *testing.T) {
+	ts, c := seededServer(t)
+	for _, text := range []string{"", "  \r\n \t\n"} {
+		resp := postConvert(t, c, ts.URL, textFields("prompts", text), nil)
+		if b := body(t, resp); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, "no text to convert") {
+			t.Errorf("%q: status %d, page: %s", text, resp.StatusCode, b)
+		}
+	}
+}
+
+// Text is untrusted: it is escaped when the form is shown again and in the
+// review table.
+func TestConvertTextIsEscaped(t *testing.T) {
+	ts, c := seededServer(t)
+	evil := `<script>alert(1)</script>`
+	fields := textFields("prompts", evil)
+	fields["style_prompts"] = ""
+	b := body(t, postConvert(t, c, ts.URL, fields, nil))
+	if strings.Contains(b, evil) || !strings.Contains(b, "&lt;script&gt;alert(1)&lt;/script&gt;") {
+		t.Errorf("form redisplay isn't escaping the text: %s", b)
+	}
+	b = body(t, postConvert(t, c, ts.URL, textFields("prompts", evil), nil))
+	if strings.Contains(b, evil) || !strings.Contains(b, "&lt;script&gt;") {
+		t.Errorf("review page isn't escaping the text: %s", b)
+	}
+}
+
+func TestConvertUnknownSource(t *testing.T) {
+	ts, c := seededServer(t)
+	fields := textFields("prompts", "x")
+	fields["source"] = "carrier-pigeon"
+	if b := body(t, postConvert(t, c, ts.URL, fields, nil)); !strings.Contains(b, "Choose PDF or Text.") {
+		t.Errorf("unknown source not reported: %s", b)
+	}
+}

@@ -115,6 +115,10 @@ h1 { font-size: clamp(1.75rem, 1.4rem + 1.2vw, 2.25rem); font-weight: 300; line-
 input[type=text], input[type=number], select { font: inherit; color: var(--ink-strong); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); max-width: 100%; }
 input[type=text]:hover, input[type=number]:hover, select:hover { border-color: var(--line-strong); }
 input[type=text]:focus-visible, input[type=number]:focus-visible, select:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+/* The message-as-text box: like the other inputs, but mono so pasted markup lines up. */
+textarea { font: 0.875rem/1.5 var(--mono); color: var(--ink-strong); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--sunk); width: 100%; max-width: 100%; resize: vertical; }
+textarea:hover { border-color: var(--line-strong); }
+textarea:focus-visible { outline: 1px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
 input[type=file] { font: inherit; max-width: 100%; }
 input[type=color] { width: 40px; height: 28px; border: 1px solid var(--line); border-radius: var(--radius); padding: 0; background: none; }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }

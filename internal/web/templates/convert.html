@@ -1,16 +1,29 @@
 {{define "content"}}
-<h1>Convert a PDF</h1>
-<p class="lede">Upload sermon notes, check what was found, then download a ready-to-open <code>.pro</code> file.</p>
+{{$d := .Data}}
+<h1>Convert a message</h1>
+<p class="lede">Give it the sermon notes as a PDF or as text, check what was found, then download a ready-to-open <code>.pro</code> file.</p>
 
 <form class="card" method="post" action="/convert" enctype="multipart/form-data">
   <fieldset class="modes">
-    <legend>What kind of PDF is it?</legend>
+    <legend>Where is the message?</legend>
     <label class="mode">
-      <input type="radio" name="mode" value="prompts" checked>
+      <input type="radio" name="source" value="pdf"{{if ne $d.Source "text"}} checked{{end}}>
+      <span><strong>PDF</strong><small>Upload the notes as a PDF file.</small></span>
+    </label>
+    <label class="mode">
+      <input type="radio" name="source" value="text"{{if eq $d.Source "text"}} checked{{end}}>
+      <span><strong>Text</strong><small>Paste it, or upload a <code>.txt</code> or <code>.md</code> file.</small></span>
+    </label>
+  </fieldset>
+
+  <fieldset class="modes">
+    <legend>What kind of notes are they?</legend>
+    <label class="mode">
+      <input type="radio" name="mode" value="prompts"{{if ne $d.Mode "slides"}} checked{{end}}>
       <span><strong>Prompts</strong><small>A script split into <code>SLIDE 1:</code>, <code>SLIDE 2:</code> … or free-form notes, which are split by their own paragraphs.</small></span>
     </label>
     <label class="mode">
-      <input type="radio" name="mode" value="slides">
+      <input type="radio" name="mode" value="slides"{{if eq $d.Mode "slides"}} checked{{end}}>
       <span><strong>Slides</strong><small>A labelled outline: <code>Title:</code>, <code>POINT 1:</code>, scripture, <code>Back to … when I say:</code></small></span>
     </label>
   </fieldset>
@@ -18,47 +31,69 @@
   <div class="field" data-mode="prompts">
     <label for="style_prompts">Style</label>
     <select id="style_prompts" name="style_prompts">
-      {{range .Data.PromptsStyles}}<option>{{.}}</option>{{else}}<option value="">(no prompts styles yet)</option>{{end}}
+      {{range $d.PromptsStyles}}<option{{if eq . $d.StylePrompts}} selected{{end}}>{{.}}</option>{{else}}<option value="">(no prompts styles yet)</option>{{end}}
     </select>
   </div>
-  <div class="field" data-mode="prompts">
+  <div class="field" data-mode="prompts" data-source="pdf">
     <label for="colors">Colours</label>
     <select id="colors" name="colors">
-      <option value="auto">Automatic: the PDF's colours for free-form notes, the style's for SLIDE scripts</option>
-      <option value="style">The style's colours (bold words highlighted)</option>
-      <option value="pdf">The PDF's own colours and italics</option>
+      <option value="auto"{{if eq $d.Colors "auto"}} selected{{end}}>Automatic: the PDF's colours for free-form notes, the style's for SLIDE scripts</option>
+      <option value="style"{{if eq $d.Colors "style"}} selected{{end}}>The style's colours (bold words highlighted)</option>
+      <option value="pdf"{{if eq $d.Colors "pdf"}} selected{{end}}>The PDF's own colours and italics</option>
     </select>
   </div>
   <div class="field" data-mode="prompts">
     <label for="max_lines">Lines per slide (free-form notes)</label>
-    <input id="max_lines" type="number" name="max_lines" value="7" min="2" max="20" class="short">
+    <input id="max_lines" type="number" name="max_lines" value="{{$d.MaxLines}}" min="2" max="20" class="short">
     <small class="muted">A soft limit: long paragraphs are split across slides to stay around this.</small>
   </div>
   <div class="field" data-mode="slides" hidden>
     <label for="style_slides">Style</label>
     <select id="style_slides" name="style_slides">
-      {{range .Data.SlidesStyles}}<option>{{.}}</option>{{else}}<option value="">(no slides styles yet)</option>{{end}}
+      {{range $d.SlidesStyles}}<option{{if eq . $d.StyleSlides}} selected{{end}}>{{.}}</option>{{else}}<option value="">(no slides styles yet)</option>{{end}}
     </select>
   </div>
 
   <div class="field">
     <label for="name">Presentation name</label>
-    <input id="name" type="text" name="name" value="My Message">
+    <input id="name" type="text" name="name" value="{{$d.Name}}">
   </div>
-  <div class="field">
+
+  <div class="field" data-source="pdf">
     <label for="pdf">PDF file</label>
-    <input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf" required>
+    <input id="pdf" type="file" name="pdf" accept="application/pdf,.pdf">
   </div>
+
+  <div class="field" data-source="text" hidden>
+    <label for="text">Message text</label>
+    <textarea id="text" name="text" rows="14" spellcheck="false" placeholder="Paste the message here">{{$d.Text}}</textarea>
+    <small class="muted" data-mode="prompts">Start each slide with <code>SLIDE 1:</code>, <code>SLIDE 2:</code> … or just write paragraphs: each blank-line-separated block, or each long line, becomes a slide. Put <code>**double asterisks**</code> around words to highlight them.</small>
+    <small class="muted" data-mode="slides" hidden>One item per line: <code>Title: …</code>, <code>POINT 1: …</code>, a scripture reference with its verse under it, <code>Back to Point 1 when I say: …</code>.</small>
+  </div>
+  <div class="field" data-source="text" hidden>
+    <label for="textfile">Or a text file</label>
+    <input id="textfile" type="file" name="textfile" accept=".txt,.md,text/plain,text/markdown">
+    <small class="muted">If you choose a file, it is used instead of the box. Save it as UTF-8.</small>
+  </div>
+
   <button class="primary" type="submit">Convert</button>
 </form>
 
 <script>
-  const radios = document.querySelectorAll('input[name=mode]');
+  const form = document.querySelector('form.card');
   function sync() {
-    const mode = document.querySelector('input[name=mode]:checked').value;
-    document.querySelectorAll('[data-mode]').forEach(el => el.hidden = el.dataset.mode !== mode);
+    const mode = form.querySelector('input[name=mode]:checked').value;
+    const source = form.querySelector('input[name=source]:checked').value;
+    form.querySelectorAll('[data-mode], [data-source]').forEach(el => {
+      el.hidden = (el.dataset.mode || mode) !== mode || (el.dataset.source || source) !== source;
+    });
+    // A field that isn't shown isn't sent either: no PDF goes up when you paste text.
+    form.querySelectorAll('[data-source] input, [data-source] textarea, [data-source] select').forEach(el => {
+      el.disabled = el.closest('[data-source]').dataset.source !== source;
+    });
+    form.querySelector('#pdf').required = source === 'pdf';
   }
-  radios.forEach(r => r.addEventListener('change', sync));
+  form.querySelectorAll('input[name=mode], input[name=source]').forEach(r => r.addEventListener('change', sync));
   sync();
 </script>
 {{end}}

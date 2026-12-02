@@ -35,7 +35,7 @@ jobs:
         run: sudo sh deploy/install.sh
       - name: Service responds on port 80
         run: |
-          curl -fsS http://127.0.0.1/ | grep -q "Convert a PDF"
+          curl -fsS http://127.0.0.1/ | grep -q "Convert a message"
           curl -fsS http://127.0.0.1/styles | grep -q "Message (Prompts)"
       - name: Re-run (update) migrates the old port and keeps settings
         run: |
@@ -46,7 +46,7 @@ jobs:
           sudo grep -qx 'PPT_DOMAIN=' /etc/propresenter-toolkit.env
           test -x /usr/local/sbin/propresenter-toolkit-update
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/)" = 401
-          curl -fsS -u team:secret http://127.0.0.1/ | grep -q "Convert a PDF"
+          curl -fsS -u team:secret http://127.0.0.1/ | grep -q "Convert a message"
       - name: Logs
         if: always()
         run: sudo journalctl -u propresenter-toolkit --no-pager | tail -50

@@ -13,8 +13,8 @@ uses it from a browser.
 
 ## What it does
 
-Upload a PDF, check the slides it found, and download a `.pro`. There are two
-modes:
+Upload a PDF (or paste the message as text), check the slides it found, and
+download a `.pro`. There are two modes:
 
 - **Prompts**: either of two kinds of speaker notes.
   - **A script split into `SLIDE 1:`, `SLIDE 2:`, …** gives one slide per
@@ -48,6 +48,25 @@ modes:
   | `Image: …` | flagged and skipped (add images by hand) |
 
   Lines that match none of these are shown as warnings, never guessed at.
+
+**From text.** Choose **Text** on the Convert page to paste the message into a
+box, or upload a `.txt` or `.md` file (the file is used if you do both). Both
+modes work:
+
+- **Slides**: one item per line, with the labels in the table above.
+- **Prompts**: sections starting `SLIDE 1:`, `SLIDE 2:` … (in capitals), or,
+  with none, plain paragraphs. A block of lines between blank lines becomes a
+  slide, and so does each long line, so text pasted from Word or Google Docs
+  (which has no blank line between paragraphs) works too. Long paragraphs are
+  split at sentence ends, to the same **Lines per slide** limit. Put
+  `**double asterisks**` around words to highlight them in the style's
+  highlight colour. Text has no colours of its own, so the style's are always
+  used.
+
+The text must be UTF-8 (the usual "Save as" default); a UTF-16 or Windows-1252
+file is refused with a message rather than guessed at. The limit is 1 MB. If a
+text conversion fails, for instance because no style is chosen, the form comes
+back with the text still in it.
 
 **Styles** are made in the **Style Manager**. Upload one of your real `.pro`
 files and click which slide to copy for each role (Title, Point, Scripture, …).
