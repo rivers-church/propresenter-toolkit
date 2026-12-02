@@ -513,3 +513,79 @@ func TestConvertPageLoadsPasteScript(t *testing.T) {
 		t.Errorf("paste.js doesn't hook the message box's paste event")
 	}
 }
+
+// ------------------------------------------------------ review text colour --
+
+// convertPasted pastes a one-slide script and returns the review token.
+func convertPasted(t *testing.T, c *http.Client, base string) (token, review string) {
+	t.Helper()
+	resp := postConvert(t, c, base, textFields("prompts", "SLIDE 1:\nHello world\n"), nil)
+	review = body(t, resp)
+	return strings.TrimPrefix(resp.Request.URL.Path, "/convert/"), review
+}
+
+func downloadRTF(t *testing.T, c *http.Client, base, token string, form url.Values) (string, *http.Response) {
+	t.Helper()
+	resp, err := c.PostForm(base+"/convert/"+token+"/download", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Header.Get("Content-Type") != "application/octet-stream" {
+		return "", resp
+	}
+	p, err := pro.Parse([]byte(body(t, resp)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pro.SlideAction(p.GetCues()[0]).GetSlide().GetPresentation().GetBaseSlide().GetElements()[0].GetElement().GetText().GetRtfData()), resp
+}
+
+func TestReviewOffersTextColour(t *testing.T) {
+	ts, c := seededServer(t)
+	_, review := convertPasted(t, c, ts.URL)
+	for _, want := range []string{`name="text_color"`, `placeholder="#FFFFFF"`, `pattern="#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})"`} {
+		if !strings.Contains(review, want) {
+			t.Errorf("review page lacks %q", want)
+		}
+	}
+}
+
+func TestDownloadWithTextColour(t *testing.T) {
+	ts, c := seededServer(t)
+	token, _ := convertPasted(t, c, ts.URL)
+
+	rtfWhite, _ := downloadRTF(t, c, ts.URL, token, url.Values{})
+	if !strings.Contains(rtfWhite, `{\colortbl;\red255\green255\blue255;`) {
+		t.Errorf("no colour chosen should leave the style's white: %s", rtfWhite)
+	}
+	for _, typed := range []string{"12ab34", "#12AB34", " #12ab34 "} {
+		rtf, _ := downloadRTF(t, c, ts.URL, token, url.Values{"text_color": {typed}})
+		if !strings.Contains(rtf, `{\colortbl;\red18\green171\blue52;`) {
+			t.Errorf("text_color %q not applied: %s", typed, rtf)
+		}
+	}
+	// The choice is for that download only: asking again with the box empty
+	// goes back to the style's colour.
+	if again, _ := downloadRTF(t, c, ts.URL, token, url.Values{"text_color": {""}}); !strings.Contains(again, `{\colortbl;\red255\green255\blue255;`) {
+		t.Errorf("an empty colour box should mean the style's colour: %s", again)
+	}
+}
+
+func TestDownloadRejectsBadTextColour(t *testing.T) {
+	ts, c := seededServer(t)
+	token, _ := convertPasted(t, c, ts.URL)
+	for _, bad := range []string{"banana", "#12345", "#GGGGGG"} {
+		_, resp := downloadRTF(t, c, ts.URL, token, url.Values{"text_color": {bad}})
+		if resp.Header.Get("Content-Disposition") != "" {
+			t.Errorf("%q: a file was downloaded", bad)
+			continue
+		}
+		// Back on the review page with a notice, not a broken file.
+		if resp.Request.URL.Path != "/convert/"+token {
+			t.Errorf("%q: ended at %s, want the review page", bad, resp.Request.URL.Path)
+		}
+		if b := body(t, resp); !strings.Contains(b, "hex colour") || !strings.Contains(b, "slides found") {
+			t.Errorf("%q: the review page should say what's wrong: %s", bad, b)
+		}
+	}
+}

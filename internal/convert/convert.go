@@ -53,6 +53,7 @@ type Job struct {
 	DefaultCopies bool                // slides: also add Default-look copies of title/point slides
 	CenterVerses  bool                // slides: fit and vertically centre scripture slides
 	RemoveLooks   bool                // leave every Audience Look off the slides
+	TextColor     string              // "#RRGGBB" replacing the style's normal text colour; "" keeps the style's
 	Entries       []parse.Entry       // Mode == slides
 	Unrecognized  []string            // slides: lines that matched no label
 }
@@ -292,11 +293,40 @@ func (j *Job) Build(st *style.Profile) ([]byte, pro.Report, error) {
 	if missing := st.Missing(); len(missing) > 0 {
 		return nil, pro.Report{}, fmt.Errorf("style %q is missing templates: %s", st.Name, strings.Join(missing, ", "))
 	}
+	if j.TextColor != "" {
+		// Build with a copy of the style whose normal text colour is the
+		// chosen one, so the saved style (and any other download) is untouched.
+		c := *st
+		c.Settings.RegularColor = j.TextColor
+		st = &c
+	}
 	if j.Mode == style.KindPrompts {
 		data, err := pro.BuildPrompts(st, j.Prompts, j.Name, pro.PromptOptions{PDFColors: j.PDFColors(), RemoveAudienceLooks: j.RemoveLooks})
 		return data, pro.Report{}, err
 	}
 	return pro.BuildSlides(st, j.Entries, j.Name, pro.SlideOptions{DefaultCopies: j.DefaultCopies, DisableCopies: j.DisableCopies, CenterScriptures: j.CenterVerses, RemoveAudienceLooks: j.RemoveLooks})
+}
+
+// NormalizeHex reads a colour typed as a hex code - "#FFFF00", "ffff00" or the
+// short "#ff0" form, in any case - and returns it as "#RRGGBB". Empty input
+// is not an error: it returns "", meaning "no colour chosen".
+func NormalizeHex(s string) (string, error) {
+	h := strings.TrimPrefix(strings.TrimSpace(s), "#")
+	if h == "" {
+		return "", nil
+	}
+	if len(h) == 3 {
+		h = string([]byte{h[0], h[0], h[1], h[1], h[2], h[2]})
+	}
+	if len(h) != 6 {
+		return "", fmt.Errorf("%q isn't a hex colour - use something like #FFFFFF", strings.TrimSpace(s))
+	}
+	for _, c := range h {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", c) {
+			return "", fmt.Errorf("%q isn't a hex colour - use something like #FFFFFF", strings.TrimSpace(s))
+		}
+	}
+	return "#" + strings.ToUpper(h), nil
 }
 
 // FileName turns a presentation name into a safe .pro file name.

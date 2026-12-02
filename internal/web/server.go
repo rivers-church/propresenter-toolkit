@@ -471,11 +471,17 @@ func (s *Server) convertReview(w http.ResponseWriter, r *http.Request) {
 		redirectWith(w, r, "/", "That conversion has expired - start again.")
 		return
 	}
+	// The style's own text colour, shown as what the Text colour box leaves alone.
+	defaultColor := "#FFFFFF"
+	if st, err := s.cfg.Styles.Load(js.job.StyleName); err == nil {
+		defaultColor = st.Settings.Regular()
+	}
 	s.render(w, r, "review", "Review", "convert", map[string]any{
-		"Token":    token,
-		"Job":      js.job,
-		"Rows":     js.job.Rows(),
-		"Warnings": js.job.Warnings(),
+		"Token":        token,
+		"DefaultColor": defaultColor,
+		"Job":          js.job,
+		"Rows":         js.job.Rows(),
+		"Warnings":     js.job.Warnings(),
 		"KindChoices": []struct{ ID, Label string }{
 			{string(parse.KindTitle), "Title"},
 			{string(parse.KindPoint), "Point"},
@@ -533,7 +539,13 @@ func (s *Server) convertDownload(w http.ResponseWriter, r *http.Request) {
 		redirectWith(w, r, "/convert/"+token, "Couldn't load style: "+err.Error())
 		return
 	}
+	textColor, err := convert.NormalizeHex(r.FormValue("text_color"))
+	if err != nil {
+		redirectWith(w, r, "/convert/"+token, sentence(err.Error()))
+		return
+	}
 	s.mu.Lock()
+	js.job.TextColor = textColor
 	js.job.DefaultCopies = r.FormValue("default_copies") != ""
 	js.job.DisableCopies = js.job.DefaultCopies && r.FormValue("disable_copies") != ""
 	js.job.CenterVerses = r.FormValue("center_scriptures") != ""

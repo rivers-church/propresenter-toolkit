@@ -25,6 +25,12 @@
     <input type="checkbox" name="remove_looks" value="1">
     Remove Audience Looks
   </label>
+  <label class="check">
+    Text colour
+    <input type="text" name="text_color" class="short" size="8" maxlength="7" placeholder="{{.Data.DefaultColor}}"
+      pattern="#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})" title="A hex colour such as #FFFF00. Leave empty to use the style's ({{.Data.DefaultColor}})."
+      spellcheck="false" autocomplete="off">
+  </label>
   <button class="primary" type="submit">Download .pro</button>
   <a class="button" href="/">Start over</a>
 </form>

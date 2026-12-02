@@ -49,6 +49,12 @@ download a `.pro`. There are two modes:
 
   Lines that match none of these are shown as warnings, never guessed at.
 
+On the review page, **Text colour** takes a hex code (`#FFFF00`, `FFFF00` or
+`#FF0`) and uses it instead of the style's normal text colour, which is white
+unless the style says otherwise. It applies to that download only; leave it
+empty to use the style's colour. Highlighted (bold) words keep the style's
+highlight colour, and words a PDF colours itself keep their own.
+
 **From text.** Choose **Text** on the Convert page to paste the message into a
 box, or upload a `.txt` or `.md` file (the file is used if you do both). Both
 modes work:
