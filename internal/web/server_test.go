@@ -143,7 +143,7 @@ func TestLearnStyleThenConvert(t *testing.T) {
 
 func TestPagesRender(t *testing.T) {
 	ts, c := newTestServer(t, Config{})
-	for _, path := range []string{"/", "/styles", "/styles/new", "/static/style.css"} {
+	for _, path := range []string{"/", "/styles", "/styles/new", "/static/style.css", "/static/paste.js"} {
 		resp, err := c.Get(ts.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -493,4 +493,23 @@ func mustGet(t *testing.T, c *http.Client, u string) *http.Response {
 		t.Fatal(err)
 	}
 	return resp
+}
+
+// The message box keeps bold from a rich paste through a script the page
+// loads; the conversion itself runs in the browser (see paste.js), so here we
+// only pin that it is wired up and served.
+func TestConvertPageLoadsPasteScript(t *testing.T) {
+	ts, c := newTestServer(t, Config{})
+	page := body(t, mustGet(t, c, ts.URL+"/"))
+	if !strings.Contains(page, `<script src="/static/paste.js"></script>`) || !strings.Contains(page, `id="text"`) {
+		t.Errorf("Convert page doesn't load the paste script for the message box")
+	}
+	resp := mustGet(t, c, ts.URL+"/static/paste.js")
+	js := body(t, resp)
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Errorf("paste.js served as %q", ct)
+	}
+	if !strings.Contains(js, "getElementById('text')") || !strings.Contains(js, "'paste'") {
+		t.Errorf("paste.js doesn't hook the message box's paste event")
+	}
 }

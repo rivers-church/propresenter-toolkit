@@ -61,7 +61,11 @@ modes work:
   (which has no blank line between paragraphs) works too. Long paragraphs are
   split at sentence ends, to the same **Lines per slide** limit. Put
   `**double asterisks**` around words to highlight them in the style's
-  highlight colour; a span may run over a line break. Text has no colours of
+  highlight colour; a span may run over a line break. When you **paste from
+  Word or Google Docs**, bold words are turned into these markers for you, so
+  you see in the box exactly what will be highlighted and can edit it. (That
+  happens on paste only: a `.docx` can't be uploaded, and a `.txt` file has no
+  bold of its own.) Text has no colours of
   its own, so the style's are always used.
 
 The text must be UTF-8 (the usual "Save as" default); a UTF-16 or Windows-1252

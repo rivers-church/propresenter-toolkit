@@ -67,7 +67,7 @@
   <div class="field" data-source="text">
     <label for="text">Message text</label>
     <textarea id="text" name="text" rows="14" spellcheck="false" placeholder="Paste the message here">{{$d.Text}}</textarea>
-    <small class="muted" data-mode="prompts">Start each slide with <code>SLIDE 1:</code>, <code>SLIDE 2:</code> … or just write paragraphs: each blank-line-separated block, or each long line, becomes a slide. Put <code>**double asterisks**</code> around words to highlight them.</small>
+    <small class="muted" data-mode="prompts">Start each slide with <code>SLIDE 1:</code>, <code>SLIDE 2:</code> … or just write paragraphs: each blank-line-separated block, or each long line, becomes a slide. Bold words pasted from Word or Google Docs are kept: they show between <code>**double asterisks**</code>, which you can also type, and are highlighted.</small>
     <small class="muted" data-mode="slides">One item per line: <code>Title: …</code>, <code>POINT 1: …</code>, a scripture reference with its verse under it, <code>Back to Point 1 when I say: …</code>. Any <code>**</code> are ignored.</small>
   </div>
   <div class="field" data-source="text">
@@ -79,6 +79,7 @@
   <button class="primary" type="submit">Convert</button>
 </form>
 
+<script src="/static/paste.js"></script>
 <script>
   // The fields that don't apply are hidden here, not in the markup, so with
   // JavaScript off every field shows and the form still works.
