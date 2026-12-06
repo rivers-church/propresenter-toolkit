@@ -40,12 +40,17 @@ download a `.pro`. There are two modes:
 
   | In the PDF | Becomes |
   |---|---|
-  | `Title: …` | a Title slide |
+  | `Title: …` or `TITLE - …` | a Title slide |
   | `POINT N: …` | a Point slide |
+  | an ALL-CAPS line of two or more words, after the first point (`RECOGNISE SIN`) | a Subpoint slide (numbered within its point) |
   | `CONDITION N: …`, `DRIVEN N: …` | Keyword slides |
-  | `Ephesians 2:1-10 (NIV)` + the verse text under it | a Scripture slide |
+  | `Ephesians 2:1-10 (NIV)` + the verse text under it, or `Exodus 33:14 NIV My presence…` with the text on the same line | a Scripture slide |
+  | `A.W. Tozer quote: “…”` or `Warren Wiersbe - “…”` | a quotation, shown like scripture with the author as its reference |
   | `Back to Point 1 when I say: …` | a copy of that earlier slide, relabelled |
-  | `Image: …` | flagged and skipped (add images by hand) |
+  | `Image: …` or `Image New Coke: …` | flagged and skipped (add images by hand) |
+
+  Verse numbers printed inside a passage (`…thirty thousand. 2 He and all…`)
+  are removed when they are the next verse of the reference, in order.
 
   Lines that match none of these are shown as warnings, never guessed at.
 

@@ -2,6 +2,7 @@ package parse
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -74,9 +75,25 @@ var (
 	// "Scripture:" on a line of its own introduces a reference on the next
 	// line (which may be a non-biblical source such as "African Proverb").
 	scriptureMarkerRE = regexp.MustCompile(`(?i)^Scripture\s*:\s*$`)
-	titleRE           = regexp.MustCompile(`(?i)^Title\s*:\s*(.+)$`)
+	// "Title: …", or "TITLE - …" (a dash does as well as a colon).
+	titleRE = regexp.MustCompile(`(?i)^Title\s*(?::|[-–—])\s*(.+)$`)
 	// "Image: ..." or a short description before it ("Memorial stone image: ...").
 	imageRE = regexp.MustCompile(`(?i)^(?:\S+\s+){0,3}image\s*:\s*(.+)$`)
+	// "Image New Coke: Coca-Cola changed its recipe": the word Image, then
+	// the description, which has its own colon.
+	imageDescRE = regexp.MustCompile(`^Image\s+(\S[^:]{0,40}:.*)$`)
+	// A reference with the verse text after it on the same line, as in
+	// "Exodus 33:14 NIV My presence will go with you". The version is
+	// required here (it is what tells the reference from verse text).
+	scriptureInlineRE = regexp.MustCompile(`^((?:[1-3]\s?)?[A-Z][a-z]+(?:\s+(?:of\s+)?[A-Z][a-z]+){0,2})\s+` +
+		`(\d+:\d+(?:\s*[-–]\s*\d+(?::\d+)?)?` +
+		`(?:\s*,\s*\d+(?::\d+)?(?:\s*[-–]\s*\d+(?::\d+)?)?)*)` +
+		`\s*\(?([A-Z]{2,6})\)?\s+(\S.*)$`)
+	// "Warren Wiersbe - “No amount of unity…”": an author, a dash, and an
+	// opening quote mark. The author must look like a name.
+	quoteInlineRE = regexp.MustCompile(`^(\S.*?)\s+[-–—]\s+([“"].*)$`)
+	// Two or more ALL-CAPS words and nothing else ("RECOGNISE SIN").
+	capsHeadingRE = regexp.MustCompile(`^[A-Z][A-Z'’&-]*(?:\s+[A-Z][A-Z'’&-]*)+$`)
 	// "Friedrich August Tholuck quote:" introduces a quotation, shown like
 	// scripture with the author as its reference. The colon is optional
 	// ("John Ortberg quote" on a line of its own); the quote may follow on
@@ -94,8 +111,48 @@ var (
 )
 
 func isLabelLine(s string) bool {
+	if _, _, ok := inlineQuote(s); ok {
+		return true
+	}
+	if _, ok := imageDesc(s); ok {
+		return true
+	}
 	return scriptureMarkerRE.MatchString(s) || quoteRE.MatchString(s) || pointRE.MatchString(s) || titleRE.MatchString(s) || imageRE.MatchString(s) ||
-		backToRE.MatchString(s) || backToShortRE.MatchString(s) || scriptureRE.MatchString(s) || isCapsLabel(s)
+		backToRE.MatchString(s) || backToShortRE.MatchString(s) || scriptureRE.MatchString(s) || scriptureInlineRE.MatchString(s) || isCapsLabel(s)
+}
+
+// inlineQuote splits "Author - “quote…”" into its author and the quote.
+func inlineQuote(s string) (author, quote string, ok bool) {
+	m := quoteInlineRE.FindStringSubmatch(s)
+	if m == nil || !isAuthorLine(m[1]) {
+		return "", "", false
+	}
+	return m[1], m[2], true
+}
+
+// imageDesc returns the description in "Image New Coke: …". "Image of the
+// invisible God: …" is verse text, not an image.
+func imageDesc(s string) (string, bool) {
+	m := imageDescRE.FindStringSubmatch(s)
+	if m == nil || strings.HasPrefix(strings.ToLower(m[1]), "of ") {
+		return "", false
+	}
+	return m[1], true
+}
+
+// isCapsHeading matches a short ALL-CAPS line such as "RECOGNISE SIN". The
+// caller decides whether one is a heading in context.
+func isCapsHeading(s string) bool {
+	if !capsHeadingRE.MatchString(s) {
+		return false
+	}
+	letters := 0
+	for _, r := range s {
+		if unicode.IsLetter(r) {
+			letters++
+		}
+	}
+	return letters >= 6
 }
 
 // isCapsLabel matches labels like "TRUTH: …" that aren't handled elsewhere.
@@ -183,12 +240,19 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 		i++ // skip the document heading before the first real label
 	}
 
+	// Once a point has been seen, an ALL-CAPS line of its own ("RECOGNISE
+	// SIN") is a sub-heading. Before that it is the document's heading, which
+	// is skipped, so it only counts as a label from here on.
+	inBody := false
+	subN := 0 // sub-headings so far under the current point
+	isLabel := func(s string) bool { return isLabelLine(s) || (inBody && isCapsHeading(s)) }
+
 	// continuation gathers following non-label lines (a label's text can
 	// wrap onto several lines), dropping stray verse numbers.
 	continuation := func(start int) (string, int) {
 		j := start
 		var extra []string
-		for j < n && !isLabelLine(lines[j]) {
+		for j < n && !isLabel(lines[j]) {
 			if !verseNumRE.MatchString(lines[j]) {
 				extra = append(extra, lines[j])
 			}
@@ -206,14 +270,20 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 			i = next
 			continue
 		}
+		imageText, isImage := "", false
 		if m := imageRE.FindStringSubmatch(line); m != nil {
+			imageText, isImage = m[1], true
+		} else if t, ok := imageDesc(line); ok {
+			imageText, isImage = t, true
+		}
+		if isImage {
 			// An image description ends at its line break, so what follows
 			// is left for the next label or reported as unrecognized. The
 			// exception is a quoted trigger that wraps: keep reading until
 			// its closing quote.
-			text := m[1]
+			text := imageText
 			i++
-			for strings.Count(text, "“") > strings.Count(text, "”") && i < n && !isLabelLine(lines[i]) {
+			for strings.Count(text, "“") > strings.Count(text, "”") && i < n && !isLabel(lines[i]) {
 				text = join(text, lines[i])
 				i++
 			}
@@ -223,6 +293,12 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 		if m := quoteRE.FindStringSubmatch(line); m != nil {
 			extra, next := continuation(i + 1)
 			entries = append(entries, Entry{Kind: KindScripture, Reference: m[1], Verse: cleanVerse(join(m[2], extra))})
+			i = next
+			continue
+		}
+		if author, q, ok := inlineQuote(line); ok {
+			extra, next := continuation(i + 1)
+			entries = append(entries, Entry{Kind: KindScripture, Reference: author, Verse: cleanVerse(join(q, extra))})
 			i = next
 			continue
 		}
@@ -247,9 +323,15 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 			continue
 		}
 		if m := pointRE.FindStringSubmatch(line); m != nil {
+			inBody = true // before the continuation, so a heading right under the point ends it
 			extra, next := continuation(i + 1)
 			label := capitalize(strings.ReplaceAll(m[1], " ", "")) + " " + m[2]
 			entries = append(entries, Entry{Kind: KindPoint, Label: label, Text: join(m[3]+m[4], extra)})
+			if strings.HasPrefix(label, "Point") {
+				subN = 0
+			} else if strings.HasPrefix(label, "Subpoint") {
+				subN, _ = strconv.Atoi(m[2])
+			}
 			i = next
 			continue
 		}
@@ -258,11 +340,12 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 				i++
 				line = lines[i]
 				ref := spacesRE.ReplaceAllString(line, " ")
+				verses := ""
 				if m := scriptureRE.FindStringSubmatch(line); m != nil {
-					ref = scriptureRef(m)
+					ref, verses = scriptureRef(m), m[2]
 				}
 				verse, next := continuation(i + 1)
-				verse = cleanVerse(verse)
+				verse = scriptureVerse(verse, verses)
 				entries = append(entries, Entry{Kind: KindScripture, Reference: ref, Verse: verse})
 				i = next
 				continue
@@ -273,13 +356,20 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 		if m := scriptureRE.FindStringSubmatch(line); m != nil {
 			ref := scriptureRef(m)
 			verse, next := continuation(i + 1)
-			verse = cleanVerse(verse)
+			verse = scriptureVerse(verse, m[2])
 			entries = append(entries, Entry{Kind: KindScripture, Reference: ref, Verse: verse})
+			i = next
+			continue
+		}
+		if m := scriptureInlineRE.FindStringSubmatch(line); m != nil {
+			extra, next := continuation(i + 1)
+			entries = append(entries, Entry{Kind: KindScripture, Reference: scriptureRef(m), Verse: scriptureVerse(join(m[4], extra), m[2])})
 			i = next
 			continue
 		}
 		if isCapsLabel(line) {
 			m := capsLabelRE.FindStringSubmatch(line)
+			inBody = true
 			extra, next := continuation(i + 1)
 			label := capitalize(m[1])
 			if m[2] != "" {
@@ -289,10 +379,76 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 			i = next
 			continue
 		}
+		if inBody && isCapsHeading(line) {
+			extra, next := continuation(i + 1)
+			subN++
+			entries = append(entries, Entry{Kind: KindPoint, Label: "Subpoint " + strconv.Itoa(subN), Text: join(line, extra)})
+			i = next
+			continue
+		}
 		unrecognized = append(unrecognized, line)
 		i++
 	}
 	return entries, unrecognized
+}
+
+// scriptureVerse cleans a passage's text. verses is the reference's verse
+// spec ("6:1-23"), or "" when there isn't one.
+func scriptureVerse(v, verses string) string {
+	return stripVerseNumbers(cleanVerse(v), verseNumbers(verses))
+}
+
+// verseNumbers lists the verse numbers a spec such as "6:1-23", "10:19,22"
+// or "17:1-5,8-16" covers, in order. It returns nil for a spec it can't read
+// or that crosses a chapter ("3:1-4:2").
+func verseNumbers(spec string) []int {
+	var nums []int
+	chapter := ""
+	for part := range strings.SplitSeq(spec, ",") {
+		part = strings.Join(strings.Fields(part), "")
+		if c, rest, ok := strings.Cut(part, ":"); ok {
+			if chapter != "" && c != chapter {
+				return nil
+			}
+			chapter, part = c, rest
+		}
+		lo, hi, isRange := strings.Cut(strings.ReplaceAll(part, "–", "-"), "-")
+		from, err := strconv.Atoi(lo)
+		if err != nil {
+			return nil
+		}
+		to := from
+		if isRange {
+			if to, err = strconv.Atoi(hi); err != nil || to < from || to-from > 200 {
+				return nil // includes "4:2" in "3:1-4:2"
+			}
+		}
+		for v := from; v <= to; v++ {
+			nums = append(nums, v)
+		}
+	}
+	return nums
+}
+
+// stripVerseNumbers removes the verse numbers printed inside a passage's text
+// ("…thirty thousand. 2 He and all his men…"). Only a number that is the next
+// verse of the passage, in order, is removed, so a figure in the text itself
+// ("12 tribes") is left alone. The first verse's number was already dropped
+// from the front by cleanVerse.
+func stripVerseNumbers(v string, nums []int) string {
+	if len(nums) < 2 {
+		return v
+	}
+	next := 1
+	var out []string
+	for w := range strings.FieldsSeq(v) {
+		if next < len(nums) && w == strconv.Itoa(nums[next]) {
+			next++
+			continue
+		}
+		out = append(out, w)
+	}
+	return strings.Join(out, " ")
 }
 
 // cleanVerse collapses whitespace and drops a leading verse number

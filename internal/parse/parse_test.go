@@ -417,3 +417,141 @@ func TestNotesPointWordInsideTextIsNotALabel(t *testing.T) {
 		t.Errorf("verse lost text: %q", v)
 	}
 }
+
+// Layout taken from a real Pages export ("When Holy becomes Ordinary"): a
+// dash after TITLE, "Image New Coke: …" with the colon later, scripture with
+// its text on the reference's line, "Author - “quote”", ALL-CAPS sub-headings
+// and plain (not superscript) verse numbers inside the passage.
+func TestNotesDashQuotesAndInlineScripture(t *testing.T) {
+	entries, unrec := Notes([]string{
+		"Message Notes",
+		"2 Samuel 6:1-23 NIV David again brought together all the",
+		"able young men of Israel—thirty thousand. 2 He and all his",
+		"men went to Baalah in Judah.",
+		"3 They set the ark of God on a new cart.",
+		"TITLE - WHEN HOLY, BECOMES ORDINARY",
+		"Image New Coke: Coca-Cola decided to change its recipe",
+		"POINT 1: FAMILIARITY",
+		"Warren Wiersbe - “No amount of unity or enthusiasm",
+		"can compensate for disobedience”.",
+		"POINT 3: RECEIVED",
+		"Exodus 33:14 NIV My presence will go with you, and I will",
+		"give you rest.",
+		"Joshua 1:9 NIV Do not be afraid.",
+		"POINT 4: FEAR OF THE LORD",
+		"RECOGNISE SIN",
+		"1 Chronicles 15:13 NLT Because you Levites did not carry",
+		"the Ark.",
+		"REPENT OF SIN",
+		"1 Chronicles 15:14-15 NLT So the priests purified themselves.",
+		"15 Then the Levites carried the Ark.",
+		"R.C. Sproul - “We are not free to do what is right",
+		"in our own eyes.”",
+		"FILLED WITH JOY",
+		"Hebrews 10:19,22 NLT And so, dear brothers and sisters,",
+		"22 let us go right into the presence of God.",
+	})
+	if len(unrec) != 0 {
+		t.Errorf("unrecognized = %q", unrec)
+	}
+	want := []Entry{
+		{Kind: KindScripture, Reference: "2 Samuel 6:1-23 NIV", Verse: "David again brought together all the able young men of Israel—thirty thousand. He and all his men went to Baalah in Judah. They set the ark of God on a new cart."},
+		{Kind: KindTitle, Text: "WHEN HOLY, BECOMES ORDINARY"},
+		{Kind: KindImage, Text: "New Coke: Coca-Cola decided to change its recipe"},
+		{Kind: KindPoint, Label: "Point 1", Text: "FAMILIARITY"},
+		{Kind: KindScripture, Reference: "Warren Wiersbe", Verse: "“No amount of unity or enthusiasm can compensate for disobedience”."},
+		{Kind: KindPoint, Label: "Point 3", Text: "RECEIVED"},
+		{Kind: KindScripture, Reference: "Exodus 33:14 NIV", Verse: "My presence will go with you, and I will give you rest."},
+		{Kind: KindScripture, Reference: "Joshua 1:9 NIV", Verse: "Do not be afraid."},
+		{Kind: KindPoint, Label: "Point 4", Text: "FEAR OF THE LORD"},
+		{Kind: KindPoint, Label: "Subpoint 1", Text: "RECOGNISE SIN"},
+		{Kind: KindScripture, Reference: "1 Chronicles 15:13 NLT", Verse: "Because you Levites did not carry the Ark."},
+		{Kind: KindPoint, Label: "Subpoint 2", Text: "REPENT OF SIN"},
+		{Kind: KindScripture, Reference: "1 Chronicles 15:14-15 NLT", Verse: "So the priests purified themselves. Then the Levites carried the Ark."},
+		{Kind: KindScripture, Reference: "R.C. Sproul", Verse: "“We are not free to do what is right in our own eyes.”"},
+		{Kind: KindPoint, Label: "Subpoint 3", Text: "FILLED WITH JOY"},
+		{Kind: KindScripture, Reference: "Hebrews 10:19,22 NLT", Verse: "And so, dear brothers and sisters, let us go right into the presence of God."},
+	}
+	if len(entries) != len(want) {
+		t.Fatalf("got %d entries %+v, want %d", len(entries), entries, len(want))
+	}
+	for i := range want {
+		if entries[i] != want[i] {
+			t.Errorf("entry %d\n got: %+v\nwant: %+v", i, entries[i], want[i])
+		}
+	}
+}
+
+// Sub-headings count per point, and an ALL-CAPS line is only a heading once a
+// point has been seen: the document heading above the first label is skipped.
+func TestNotesCapsHeadings(t *testing.T) {
+	entries, unrec := Notes([]string{
+		"WHEN HOLY BECOMES ORDINARY",
+		"POINT 1: ONE",
+		"FIRST THING",
+		"POINT 2: TWO",
+		"SECOND THING",
+		"I AM",
+	})
+	want := []Entry{
+		{Kind: KindPoint, Label: "Point 1", Text: "ONE"},
+		{Kind: KindPoint, Label: "Subpoint 1", Text: "FIRST THING"},
+		{Kind: KindPoint, Label: "Point 2", Text: "TWO"},
+		{Kind: KindPoint, Label: "Subpoint 1", Text: "SECOND THING I AM"}, // "I AM" is too short to be a heading
+	}
+	if !reflect.DeepEqual(entries, want) || len(unrec) != 0 {
+		t.Errorf("got %+v (unrecognized %v)", entries, unrec)
+	}
+}
+
+// Look-alikes that must stay ordinary text.
+func TestNotesInlineLookAlikes(t *testing.T) {
+	entries, unrec := Notes([]string{
+		"POINT 1: Image",
+		"Image of the invisible God: the firstborn",
+		"and then he said - “Go”",
+		"Title-holders get seats",
+	})
+	// None of these is a label of its own (the last starts a Title, which is
+	// the same as before): the first two lines carry on the Point's text.
+	if len(entries) != 2 || entries[0].Text != "Image Image of the invisible God: the firstborn and then he said - “Go”" {
+		t.Errorf("got %+v (unrecognized %v)", entries, unrec)
+	}
+}
+
+func TestVerseNumbers(t *testing.T) {
+	for _, c := range []struct {
+		spec string
+		want []int
+	}{
+		{"6:1-4", []int{1, 2, 3, 4}},
+		{"10:19,22", []int{19, 22}},
+		{"17:1-3, 8", []int{1, 2, 3, 8}},
+		{"3:16", []int{16}},
+		{"3:1–4:2", nil}, // crosses a chapter
+		{"", nil},
+	} {
+		if got := verseNumbers(c.spec); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("verseNumbers(%q) = %v, want %v", c.spec, got, c.want)
+		}
+	}
+}
+
+func TestStripVerseNumbers(t *testing.T) {
+	nums := []int{1, 2, 3}
+	for _, c := range []struct{ in, want string }{
+		{"a b. 2 He c. 3 They d.", "a b. He c. They d."},
+		// Only the next verse in order is a verse number.
+		{"the 12 tribes. 2 He", "the 12 tribes. He"},
+		{"he said 3 times. 2 He", "he said 3 times. He"},
+		{"no numbers here", "no numbers here"},
+	} {
+		if got := stripVerseNumbers(c.in, nums); got != c.want {
+			t.Errorf("stripVerseNumbers(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	// A single verse, or a reference with no verses, is never touched.
+	if got := stripVerseNumbers("He gave 2 coins", []int{16}); got != "He gave 2 coins" {
+		t.Errorf("single verse changed: %q", got)
+	}
+}
