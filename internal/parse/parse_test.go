@@ -504,6 +504,126 @@ func TestNotesCapsHeadings(t *testing.T) {
 	}
 }
 
+// The layout of a Pages export with page counters, bare "Truth" labels,
+// "(TAG) HEADING" points and numbered ALL-CAPS sub-headings.
+func TestNotesPagesExportWithTagsAndNumberedHeadings(t *testing.T) {
+	entries, unrec := Notes([]string{
+		"1 of 3",
+		"Title: His Voice, His Presence, His",
+		"Plan",
+		"Exodus 3:1-12 NIV",
+		"1 Now Moses was tending the flock of Jethro, the priest of Midian,",
+		"and he came to Horeb. 2 There the angel of the Lord appeared to him",
+		"in flames of fire.",
+		"TITLE: HIS VOICE, HIS PRESENCE, HIS PLAN",
+		"Truth",
+		"You can encounter God, even if you are on the ‘far side of the wilderness’",
+		"Truth",
+		"You can encounter God, even in the mundanity of life",
+		"2 of 3",
+		"(THE VOICE) RESPOND WITH UNDIVIDED ATTENTION",
+		"1. HAVE A “HERE I AM” APPROACH TO GODS VOICE",
+		"Matthew 7:24-27 NIV",
+		"24 “Therefore everyone who hears these words of mine and puts them into",
+		"practice is like a wise man. 25 The rain came down.”",
+		"(THE PRESENCE) CHOOSE FEAR, NOT FAMILIARITY",
+		"Psalm 25:12-14 NIV",
+		"12 Who, then, are those who fear the Lord? 13 They will spend their days",
+		"in prosperity. 14 The Lord confides in those who fear him.",
+		"(THE PLAN) BE BOLD",
+		"Matthew 28:19-20 NIV",
+		"19 Therefore go and make disciples of all nations, 20 and teaching them",
+		"to obey everything I have commanded you.”",
+		"1. DON’T LOOK WITHIN",
+		"2. LOOK TO GOD",
+		"3 of 3",
+		"2 Timothy 1:7 NIV",
+		"7 For the Spirit God gave us does not make us timid.",
+	})
+	want := []Entry{
+		{Kind: KindTitle, Text: "His Voice, His Presence, His Plan"},
+		{Kind: KindScripture, Reference: "Exodus 3:1-12 NIV", Verse: "Now Moses was tending the flock of Jethro, the priest of Midian, and he came to Horeb. There the angel of the Lord appeared to him in flames of fire."},
+		{Kind: KindTitle, Text: "HIS VOICE, HIS PRESENCE, HIS PLAN"},
+		{Kind: KindPoint, Label: "Truth", Text: "You can encounter God, even if you are on the ‘far side of the wilderness’"},
+		{Kind: KindPoint, Label: "Truth", Text: "You can encounter God, even in the mundanity of life"},
+		{Kind: KindPoint, Label: "Point 1", Text: "RESPOND WITH UNDIVIDED ATTENTION"},
+		{Kind: KindPoint, Label: "Subpoint 1", Text: "HAVE A “HERE I AM” APPROACH TO GODS VOICE"},
+		{Kind: KindScripture, Reference: "Matthew 7:24-27 NIV", Verse: "“Therefore everyone who hears these words of mine and puts them into practice is like a wise man. The rain came down.”"},
+		{Kind: KindPoint, Label: "Point 2", Text: "CHOOSE FEAR, NOT FAMILIARITY"},
+		{Kind: KindScripture, Reference: "Psalm 25:12-14 NIV", Verse: "Who, then, are those who fear the Lord? They will spend their days in prosperity. The Lord confides in those who fear him."},
+		{Kind: KindPoint, Label: "Point 3", Text: "BE BOLD"},
+		{Kind: KindScripture, Reference: "Matthew 28:19-20 NIV", Verse: "Therefore go and make disciples of all nations, and teaching them to obey everything I have commanded you.”"},
+		{Kind: KindPoint, Label: "Subpoint 1", Text: "DON’T LOOK WITHIN"}, // numbering restarts under each point
+		{Kind: KindPoint, Label: "Subpoint 2", Text: "LOOK TO GOD"},
+		{Kind: KindScripture, Reference: "2 Timothy 1:7 NIV", Verse: "For the Spirit God gave us does not make us timid."},
+	}
+	if len(entries) != len(want) || len(unrec) != 0 {
+		t.Fatalf("got %d entries %+v (unrecognized %q), want %d", len(entries), entries, unrec, len(want))
+	}
+	for i := range want {
+		if entries[i] != want[i] {
+			t.Errorf("entry %d\n got: %+v\nwant: %+v", i, entries[i], want[i])
+		}
+	}
+}
+
+// A page counter is dropped wherever it falls, including inside a passage.
+func TestNotesPageCounterIsDropped(t *testing.T) {
+	entries, _ := Notes([]string{
+		"Title: One",
+		"Psalm 23:1-2 NIV",
+		"1 The Lord is my shepherd,",
+		"2 of 3",
+		"2 he makes me lie down.",
+	})
+	if len(entries) != 2 || entries[1].Verse != "The Lord is my shepherd, he makes me lie down." {
+		t.Errorf("got %+v", entries)
+	}
+}
+
+// Look-alikes of the new labels that must stay ordinary text.
+func TestNotesTagAndNumberLookAlikes(t *testing.T) {
+	entries, unrec := Notes([]string{
+		"POINT 1: ONE",
+		"Truth is stranger than fiction",          // not a bare "Truth"
+		"(see the note above) and then some",      // a bracket, but not a tag + capitals
+		"(THE VOICE) of one crying in the desert", // capitals tag, but the rest isn't capitals
+		"3. Do not be afraid",                     // numbered, but not capitals
+		"1. GO",                                   // numbered capitals, but too short to be a heading
+		"John 8:32 NIV",
+		"and you will know the",
+		"truth",
+		"and the truth will set you free.",
+	})
+	want := []Entry{
+		{Kind: KindPoint, Label: "Point 1", Text: "ONE Truth is stranger than fiction (see the note above) and then some (THE VOICE) of one crying in the desert 3. Do not be afraid 1. GO"},
+		{Kind: KindScripture, Reference: "John 8:32 NIV", Verse: "and you will know the truth and the truth will set you free."},
+	}
+	if !reflect.DeepEqual(entries, want) || len(unrec) != 0 {
+		t.Errorf("got %+v (unrecognized %q)", entries, unrec)
+	}
+}
+
+// A bare "Truth" may carry a number or a colon, like the other labels.
+func TestNotesTruthLabelForms(t *testing.T) {
+	entries, _ := Notes([]string{
+		"POINT 1: ONE",
+		"TRUTH: Sin is a momentum killer",
+		"Truth 2: Grace is bigger",
+		"Truth:",
+		"Rest in him",
+	})
+	want := []Entry{
+		{Kind: KindPoint, Label: "Point 1", Text: "ONE"},
+		{Kind: KindPoint, Label: "Truth", Text: "Sin is a momentum killer"},
+		{Kind: KindPoint, Label: "Truth 2", Text: "Grace is bigger"},
+		{Kind: KindPoint, Label: "Truth", Text: "Rest in him"},
+	}
+	if !reflect.DeepEqual(entries, want) {
+		t.Errorf("got %+v", entries)
+	}
+}
+
 // Look-alikes that must stay ordinary text.
 func TestNotesInlineLookAlikes(t *testing.T) {
 	entries, unrec := Notes([]string{

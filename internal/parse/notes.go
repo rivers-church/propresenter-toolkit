@@ -92,8 +92,18 @@ var (
 	// "Warren Wiersbe - “No amount of unity…”": an author, a dash, and an
 	// opening quote mark. The author must look like a name.
 	quoteInlineRE = regexp.MustCompile(`^(\S.*?)\s+[-–—]\s+([“"].*)$`)
-	// Two or more ALL-CAPS words and nothing else ("RECOGNISE SIN").
-	capsHeadingRE = regexp.MustCompile(`^[A-Z][A-Z'’&-]*(?:\s+[A-Z][A-Z'’&-]*)+$`)
+	// "Truth" (or "TRUTH") on a line of its own, with the text on the lines
+	// below, or after a colon. Capitalised, so a verse line that happens to
+	// wrap at "truth" is left alone.
+	truthRE = regexp.MustCompile(`^(Truth|TRUTH)(?:\s+(\d+))?\s*(?::\s*(.*))?$`)
+	// "(THE VOICE) RESPOND WITH UNDIVIDED ATTENTION": a tag in brackets, then
+	// the point in capitals. The tag says which part of the title the point
+	// belongs to; it is a note to the speaker and isn't shown.
+	parenPointRE = regexp.MustCompile(`^\(([^()a-z]*[A-Z][^()a-z]*)\)\s+(\S.*)$`)
+	// "1. DON’T LOOK WITHIN": a numbered line whose text is a capitals heading.
+	numberedRE = regexp.MustCompile(`^\d{1,2}[.)]\s+(\S.*)$`)
+	// "N of M" on a line of its own: the page counter in a Pages header.
+	pageMarkerRE = regexp.MustCompile(`(?i)^(?:page\s+)?\d+\s+of\s+\d+$`)
 	// "Friedrich August Tholuck quote:" introduces a quotation, shown like
 	// scripture with the author as its reference. The colon is optional
 	// ("John Ortberg quote" on a line of its own); the quote may follow on
@@ -117,8 +127,32 @@ func isLabelLine(s string) bool {
 	if _, ok := imageDesc(s); ok {
 		return true
 	}
+	if _, ok := parenPoint(s); ok {
+		return true
+	}
 	return scriptureMarkerRE.MatchString(s) || quoteRE.MatchString(s) || pointRE.MatchString(s) || titleRE.MatchString(s) || imageRE.MatchString(s) ||
-		backToRE.MatchString(s) || backToShortRE.MatchString(s) || scriptureRE.MatchString(s) || scriptureInlineRE.MatchString(s) || isCapsLabel(s)
+		backToRE.MatchString(s) || backToShortRE.MatchString(s) || scriptureRE.MatchString(s) || scriptureInlineRE.MatchString(s) ||
+		truthRE.MatchString(s) || isCapsLabel(s)
+}
+
+// parenPoint splits "(THE VOICE) RESPOND WITH ATTENTION" into the point's
+// text, leaving the bracketed tag out. The text must be in capitals.
+func parenPoint(s string) (text string, ok bool) {
+	m := parenPointRE.FindStringSubmatch(s)
+	if m == nil || strings.ContainsFunc(m[2], unicode.IsLower) || !strings.ContainsFunc(m[2], unicode.IsLetter) {
+		return "", false
+	}
+	return m[2], true
+}
+
+// subHeading returns the text of a sub-heading line: a capitals heading
+// ("RECOGNISE SIN") or a numbered one ("1. DON’T LOOK WITHIN"). The caller
+// decides whether one counts in context.
+func subHeading(s string) (string, bool) {
+	if m := numberedRE.FindStringSubmatch(s); m != nil {
+		return m[1], isCapsHeading(m[1])
+	}
+	return s, isCapsHeading(s)
 }
 
 // inlineQuote splits "Author - “quote…”" into its author and the quote.
@@ -140,16 +174,30 @@ func imageDesc(s string) (string, bool) {
 	return m[1], true
 }
 
-// isCapsHeading matches a short ALL-CAPS line such as "RECOGNISE SIN". The
-// caller decides whether one is a heading in context.
+// isCapsHeading matches a short ALL-CAPS line such as "RECOGNISE SIN": two or
+// more words, no lowercase letters, digits or colon, but any other punctuation
+// ("CHOOSE FEAR, NOT FAMILIARITY", "HAVE A “HERE I AM” APPROACH"). The caller
+// decides whether one is a heading in context.
 func isCapsHeading(s string) bool {
-	if !capsHeadingRE.MatchString(s) {
+	if strings.ContainsAny(s, ":0123456789") {
+		return false
+	}
+	words := strings.Fields(s)
+	if len(words) < 2 {
 		return false
 	}
 	letters := 0
 	for _, r := range s {
+		if unicode.IsLower(r) {
+			return false
+		}
 		if unicode.IsLetter(r) {
 			letters++
+		}
+	}
+	for _, w := range words {
+		if !strings.ContainsFunc(w, unicode.IsLetter) {
+			return false
 		}
 	}
 	return letters >= 6
@@ -212,7 +260,7 @@ func Notes(rawLines []string) (entries []Entry, unrecognized []string) {
 func NotesWith(rawLines []string, known func(line string) (string, bool)) (entries []Entry, unrecognized []string) {
 	var lines []string
 	for _, l := range rawLines {
-		if l = strings.TrimSpace(l); l != "" {
+		if l = strings.TrimSpace(l); l != "" && !pageMarkerRE.MatchString(l) {
 			lines = append(lines, l)
 		}
 	}
@@ -244,8 +292,15 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 	// SIN") is a sub-heading. Before that it is the document's heading, which
 	// is skipped, so it only counts as a label from here on.
 	inBody := false
-	subN := 0 // sub-headings so far under the current point
-	isLabel := func(s string) bool { return isLabelLine(s) || (inBody && isCapsHeading(s)) }
+	subN := 0   // sub-headings so far under the current point
+	pointN := 0 // the last point number, for points that carry none
+	isLabel := func(s string) bool {
+		if isLabelLine(s) {
+			return true
+		}
+		_, ok := subHeading(s)
+		return inBody && ok
+	}
 
 	// continuation gathers following non-label lines (a label's text can
 	// wrap onto several lines), dropping stray verse numbers.
@@ -329,9 +384,19 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 			entries = append(entries, Entry{Kind: KindPoint, Label: label, Text: join(m[3]+m[4], extra)})
 			if strings.HasPrefix(label, "Point") {
 				subN = 0
+				pointN, _ = strconv.Atoi(m[2])
 			} else if strings.HasPrefix(label, "Subpoint") {
 				subN, _ = strconv.Atoi(m[2])
 			}
+			i = next
+			continue
+		}
+		if text, ok := parenPoint(line); ok {
+			inBody = true
+			extra, next := continuation(i + 1)
+			pointN++
+			subN = 0
+			entries = append(entries, Entry{Kind: KindPoint, Label: "Point " + strconv.Itoa(pointN), Text: join(text, extra)})
 			i = next
 			continue
 		}
@@ -367,6 +432,17 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 			i = next
 			continue
 		}
+		if m := truthRE.FindStringSubmatch(line); m != nil {
+			inBody = true
+			extra, next := continuation(i + 1)
+			label := "Truth"
+			if m[2] != "" {
+				label += " " + m[2]
+			}
+			entries = append(entries, Entry{Kind: KindPoint, Label: label, Text: join(m[3], extra)})
+			i = next
+			continue
+		}
 		if isCapsLabel(line) {
 			m := capsLabelRE.FindStringSubmatch(line)
 			inBody = true
@@ -379,10 +455,10 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 			i = next
 			continue
 		}
-		if inBody && isCapsHeading(line) {
+		if text, ok := subHeading(line); inBody && ok {
 			extra, next := continuation(i + 1)
 			subN++
-			entries = append(entries, Entry{Kind: KindPoint, Label: "Subpoint " + strconv.Itoa(subN), Text: join(line, extra)})
+			entries = append(entries, Entry{Kind: KindPoint, Label: "Subpoint " + strconv.Itoa(subN), Text: join(text, extra)})
 			i = next
 			continue
 		}

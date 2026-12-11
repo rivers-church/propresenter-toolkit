@@ -42,8 +42,9 @@ download a `.pro`. There are two modes:
   |---|---|
   | `Title: …` or `TITLE - …` | a Title slide |
   | `POINT N: …` | a Point slide |
-  | an ALL-CAPS line of two or more words, after the first point (`RECOGNISE SIN`) | a Subpoint slide (numbered within its point) |
-  | `CONDITION N: …`, `DRIVEN N: …` | Keyword slides |
+  | `(THE VOICE) RESPOND WITH ATTENTION`: a bracketed tag, then the point in capitals | a Point slide, numbered in order; the tag is a note to the speaker and isn't shown |
+  | an ALL-CAPS line of two or more words, after the first point (`RECOGNISE SIN`), with or without a number (`1. DON’T LOOK WITHIN`) | a Subpoint slide (numbered within its point) |
+  | `CONDITION N: …`, `DRIVEN N: …`, `TRUTH: …`, or `Truth` on a line of its own with the text below | Keyword slides |
   | `Ephesians 2:1-10 (NIV)` + the verse text under it, or `Exodus 33:14 NIV My presence…` with the text on the same line | a Scripture slide |
   | `A.W. Tozer quote: “…”` or `Warren Wiersbe - “…”` | a quotation, shown like scripture with the author as its reference |
   | `Back to Point 1 when I say: …` | a copy of that earlier slide, relabelled |
@@ -52,7 +53,8 @@ download a `.pro`. There are two modes:
   Verse numbers printed inside a passage (`…thirty thousand. 2 He and all…`)
   are removed when they are the next verse of the reference, in order.
 
-  Lines that match none of these are shown as warnings, never guessed at.
+  A page counter on a line of its own (`1 of 3`) is ignored. Lines that match
+  none of these are shown as warnings, never guessed at.
 
 On the review page, **Text colour** takes a hex code (`#FFFF00`, `FFFF00` or
 `#FF0`) and uses it instead of the style's normal text colour, which is white
