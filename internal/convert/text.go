@@ -90,7 +90,10 @@ func ParseText(text string, mode style.Kind, opt Options) (*Job, error) {
 		for l := range strings.SplitSeq(text, "\n") {
 			// Bold means nothing in an outline (it has no highlighted words),
 			// but a label typed as **Title:** must still be read as a label.
-			if l = strings.TrimSpace(strings.ReplaceAll(l, "**", "")); l != "" {
+			l = strings.TrimSpace(strings.ReplaceAll(l, "**", ""))
+			// A blank line is a paragraph gap, which Notes may need; one is
+			// enough, however many there are.
+			if l != "" || (len(lines) > 0 && lines[len(lines)-1] != "") {
 				lines = append(lines, l)
 			}
 		}
@@ -98,6 +101,7 @@ func ParseText(text string, mode style.Kind, opt Options) (*Job, error) {
 		if len(entries) == 0 {
 			return nil, fmt.Errorf("no Title:/POINT N:/scripture labels found - is this an outline?")
 		}
+		parse.SentenceCaseEntries(entries)
 		return &Job{Mode: mode, FromText: true, Entries: entries, Unrecognized: unrec}, nil
 	}
 	return nil, fmt.Errorf("unknown mode %q", mode)

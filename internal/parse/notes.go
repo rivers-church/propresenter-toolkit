@@ -63,9 +63,10 @@ var (
 	//   "1 Samuel 17:1-5,8-16,24-26,31-37 (NIV)"
 	//   "2 Samuel 3:1 (HCSB) says:"
 	//   "1 Samuel 7:5-6 (NIV) it says:"
+	//   "Judges 2:7 & 10 NIV"
 	scriptureRE = regexp.MustCompile(`^([1-3]?\s?[A-Za-z][A-Za-z ]*?)\s+` +
 		`(\d+:\d+(?:\s*[-–]\s*\d+(?::\d+)?)?` + // 17:1, 17:1-5, 3:1–4:2
-		`(?:\s*,\s*\d+(?::\d+)?(?:\s*[-–]\s*\d+(?::\d+)?)?)*)` + // ,8-16 ,24
+		`(?:\s*[,&]\s*\d+(?::\d+)?(?:\s*[-–]\s*\d+(?::\d+)?)?)*)` + // ,8-16 ,24
 		`\s*\(?([A-Za-z]{2,6})?\)?(?:\s+(?:it\s+)?says)?\s*:?$`)
 	// The text may follow on the same line ("POINT 1: …", "POINT 1 …"), or be
 	// on the lines below: "POINT 1:" or just "Point 1" on a line of its own.
@@ -87,7 +88,7 @@ var (
 	// required here (it is what tells the reference from verse text).
 	scriptureInlineRE = regexp.MustCompile(`^((?:[1-3]\s?)?[A-Z][a-z]+(?:\s+(?:of\s+)?[A-Z][a-z]+){0,2})\s+` +
 		`(\d+:\d+(?:\s*[-–]\s*\d+(?::\d+)?)?` +
-		`(?:\s*,\s*\d+(?::\d+)?(?:\s*[-–]\s*\d+(?::\d+)?)?)*)` +
+		`(?:\s*[,&]\s*\d+(?::\d+)?(?:\s*[-–]\s*\d+(?::\d+)?)?)*)` +
 		`\s*\(?([A-Z]{2,6})\)?\s+(\S.*)$`)
 	// "Warren Wiersbe - “No amount of unity…”": an author, a dash, and an
 	// opening quote mark. The author must look like a name.
@@ -102,6 +103,10 @@ var (
 	parenPointRE = regexp.MustCompile(`^\(([^()a-z]*[A-Z][^()a-z]*)\)\s+(\S.*)$`)
 	// "1. DON’T LOOK WITHIN": a numbered line whose text is a capitals heading.
 	numberedRE = regexp.MustCompile(`^\d{1,2}[.)]\s+(\S.*)$`)
+	// "ALTAR CALL" on a line of its own: the pastor's notes start here, so there
+	// are no more slides. A note may follow it after a colon, dash or bracket
+	// ("ALTAR CALL - invite people forward"), but "Altar call is when..." is not it.
+	endOfSlidesRE = regexp.MustCompile(`(?i)^altar\s+call\s*(?:$|[:.!\-–—(\[].*)`)
 	// "N of M" on a line of its own: the page counter in a Pages header.
 	pageMarkerRE = regexp.MustCompile(`(?i)^(?:page\s+)?\d+\s+of\s+\d+$`)
 	// "Friedrich August Tholuck quote:" introduces a quotation, shown like
@@ -229,6 +234,16 @@ func isAuthorLine(s string) bool {
 	return true
 }
 
+// dropInvisible removes zero-width characters, which word processors leave
+// in text and which would otherwise end up in a slide.
+func dropInvisible(r rune) rune {
+	switch r {
+	case '\u200b', '\u2060', '\ufeff':
+		return -1
+	}
+	return r
+}
+
 // endsSentence reports whether s ends with sentence punctuation, optionally
 // followed by a closing quote or bracket.
 func endsSentence(s string) bool {
@@ -257,13 +272,43 @@ func Notes(rawLines []string) (entries []Entry, unrecognized []string) {
 // that known reports as a person (returning their canonical name) is a
 // quotation, whatever surrounds it. Bare names that known doesn't recognise
 // still fall back to the layout heuristic. known may be nil.
+//
+// Reading stops at an "ALTAR CALL" line: what follows is the pastor's notes.
+//
+// An empty string in rawLines marks a gap between paragraphs. Gaps matter only
+// to outlines that give a source (reference, author, Truth) below its text
+// instead of above it; see moveAttributionsUp.
 func NotesWith(rawLines []string, known func(line string) (string, bool)) (entries []Entry, unrecognized []string) {
 	var lines []string
+	var gapBefore []bool // gapBefore[i]: a paragraph gap came before lines[i]
+	gap := false
+	inTitle := false // every line kept since a "Title:" line is part of that title
+scan:
 	for _, l := range rawLines {
-		if l = strings.TrimSpace(l); l != "" && !pageMarkerRE.MatchString(l) {
+		l = strings.TrimSpace(strings.Map(dropInvisible, l))
+		switch {
+		case endOfSlidesRE.MatchString(l):
+			break scan
+		case l == "":
+			gap = true
+		case pageMarkerRE.MatchString(l):
+		case dateLineRE.MatchString(l) && inTitle:
+			// The date under a "Title:" line is not part of the title.
+		default:
+			if titleRE.MatchString(l) {
+				inTitle = true
+			} else if isLabelLine(l) {
+				inTitle = false
+			}
 			lines = append(lines, l)
+			gapBefore = append(gapBefore, gap && len(lines) > 1)
+			gap = false
 		}
 	}
+	// Sources found below their text are moved above it; the checks that
+	// follow are for authors given above their text.
+	below := sourceBelow(lines, gapBefore)
+	lines, gapBefore = moveAttributionsUp(lines, gapBefore, below, known)
 	if known != nil {
 		for i, l := range lines {
 			if name, ok := known(l); ok && !isLabelLine(l) {
@@ -303,11 +348,13 @@ func NotesWith(rawLines []string, known func(line string) (string, bool)) (entri
 	}
 
 	// continuation gathers following non-label lines (a label's text can
-	// wrap onto several lines), dropping stray verse numbers.
+	// wrap onto several lines), dropping stray verse numbers. When the
+	// sources are under their text, a paragraph gap ends it as well: a label's
+	// text is the paragraph it is in, and what follows is reported.
 	continuation := func(start int) (string, int) {
 		j := start
 		var extra []string
-		for j < n && !isLabel(lines[j]) {
+		for j < n && !isLabel(lines[j]) && !(below && gapBefore[j]) {
 			if !verseNumRE.MatchString(lines[j]) {
 				extra = append(extra, lines[j])
 			}
@@ -480,7 +527,7 @@ func scriptureVerse(v, verses string) string {
 func verseNumbers(spec string) []int {
 	var nums []int
 	chapter := ""
-	for part := range strings.SplitSeq(spec, ",") {
+	for part := range strings.SplitSeq(strings.ReplaceAll(spec, "&", ","), ",") {
 		part = strings.Join(strings.Fields(part), "")
 		if c, rest, ok := strings.Cut(part, ":"); ok {
 			if chapter != "" && c != chapter {
@@ -549,6 +596,7 @@ func capitalizeRef(r string) string {
 
 func scriptureRef(m []string) string {
 	verses := strings.Join(strings.Fields(m[2]), "") // "1-5, 8-16" -> "1-5,8-16"
+	verses = strings.ReplaceAll(verses, "&", " & ")  // "7&10" -> "7 & 10"
 	ref := strings.TrimSpace(m[1]) + " " + verses
 	if m[3] != "" {
 		ref += " " + strings.ToUpper(m[3])

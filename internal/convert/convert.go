@@ -98,14 +98,11 @@ func Parse(pdf []byte, mode style.Kind, opt Options) (*Job, error) {
 		if err != nil {
 			return nil, err
 		}
-		var text []string
-		for _, l := range lines {
-			text = append(text, l.Text())
-		}
-		entries, unrec := parse.NotesWith(text, opt.Authors)
+		entries, unrec := parse.NotesWith(parse.NoteLines(lines), opt.Authors)
 		if len(entries) == 0 {
 			return nil, fmt.Errorf("no Title:/POINT N:/scripture labels found - is this a Notes PDF?")
 		}
+		parse.SentenceCaseEntries(entries)
 		return &Job{Mode: mode, Entries: entries, Unrecognized: unrec}, nil
 	}
 	return nil, fmt.Errorf("unknown mode %q", mode)
@@ -184,12 +181,15 @@ func (j *Job) Reassign(i int, kind parse.Kind, ref string) error {
 	switch kind {
 	case parse.KindTitle, parse.KindImage:
 		n = parse.Entry{Kind: kind, Text: text}
+		if kind == parse.KindTitle {
+			n.Text = parse.SentenceCase(text, parse.ProperNouns(j.Entries))
+		}
 	case parse.KindPoint:
 		label := e.Label
 		if e.Kind != parse.KindPoint || label == "" {
 			label = j.nextPointLabel()
 		}
-		n = parse.Entry{Kind: kind, Label: label, Text: text}
+		n = parse.Entry{Kind: kind, Label: label, Text: parse.SentenceCase(text, parse.ProperNouns(j.Entries))}
 	case parse.KindScripture:
 		if ref == "" {
 			ref = e.Reference

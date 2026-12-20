@@ -389,12 +389,29 @@ func TestBuildSlidesSplitsLongScripture(t *testing.T) {
 	}
 }
 
-func TestBuildSlidesKeepsCapsAttributes(t *testing.T) {
+// The built-in Slides style has ALL CAPS on its title, point and keyword boxes.
+// Their text is sentence case, so the capitals must not be applied: the box's
+// own setting and the per-range attributes ProPresenter really applies it from
+// are both cleared. Scripture keeps whatever its template says.
+func TestBuildSlidesShowsTitlesPointsAndKeywordsAsTyped(t *testing.T) {
 	st := defaultStyle(t, style.KindSlides)
-	text := "Embracing the Heart of Jesus"
+	for _, role := range []string{style.RoleTitle, style.RolePoint, style.RoleKeyword} {
+		cue, err := st.TemplateCue(role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, els, err := slideParts(cue, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if els[0].GetText().GetAttributes().GetCapitalization() != pb.Graphics_Text_Attributes_CAPITALIZATION_ALL_CAPS {
+			t.Fatalf("the %s template is not ALL CAPS, so this test would prove nothing", role)
+		}
+	}
 	data, _, err := BuildSlides(st, []parse.Entry{
-		{Kind: parse.KindTitle, Text: text},
-		{Kind: parse.KindPoint, Label: "Point 1", Text: "See what Jesus sees"},
+		{Kind: parse.KindTitle, Text: "The danger of indifference"},
+		{Kind: parse.KindPoint, Label: "Point 1", Text: "We develop partial obedience"},
+		{Kind: parse.KindPoint, Label: "Truth", Text: "Comfort is a poor master"},
 		{Kind: parse.KindBackTo, Ref: "Title"},
 	}, "Caps", SlideOptions{})
 	if err != nil {
@@ -404,24 +421,19 @@ func TestBuildSlidesKeepsCapsAttributes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(p.GetCues()) != 4 {
+		t.Fatalf("got %d cues, want 4", len(p.GetCues()))
+	}
 	for i, c := range p.GetCues() {
 		el := SlideAction(c).GetSlide().GetPresentation().GetBaseSlide().GetElements()[0].GetElement()
-		plain := rtf.PlainText(el.GetText().GetRtfData())
 		attrs := el.GetText().GetAttributes()
-		var caps int
-		for _, ca := range attrs.GetCustomAttributes() {
-			if len(ca.ProtoReflect().GetUnknown()) > 0 {
-				t.Errorf("cue %d: the template's per-range font should not be carried over", i)
-			}
-			if ca.GetRange().GetStart() != 0 || int(ca.GetRange().GetEnd()) != len([]rune(plain)) {
-				t.Errorf("cue %d: custom attribute range %v doesn't cover %q", i, ca.GetRange(), plain)
-			}
-			if ca.GetCapitalization() == pb.Graphics_Text_Attributes_CustomAttribute_CAPITALIZATION_ALL_CAPS {
-				caps++
-			}
+		if got := attrs.GetCapitalization(); got != pb.Graphics_Text_Attributes_CAPITALIZATION_NONE {
+			t.Errorf("cue %d (%q): box capitalisation = %v, want none", i, rtf.PlainText(el.GetText().GetRtfData()), got)
 		}
-		if attrs.GetCapitalization() == pb.Graphics_Text_Attributes_CAPITALIZATION_ALL_CAPS && caps == 0 {
-			t.Errorf("cue %d: box is ALL CAPS but the text has no capitalisation attribute", i)
+		for _, ca := range attrs.GetCustomAttributes() {
+			if ca.GetCapitalization() != pb.Graphics_Text_Attributes_CustomAttribute_CAPITALIZATION_NONE {
+				t.Errorf("cue %d: a per-range capitalisation of %v is left", i, ca.GetCapitalization())
+			}
 		}
 	}
 }

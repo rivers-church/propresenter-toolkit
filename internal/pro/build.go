@@ -168,6 +168,17 @@ func fitCustomAttributes(attrs *pb.Graphics_Text_Attributes, text string) {
 	attrs.CustomAttributes = keep
 }
 
+// clearCapitalization shows text as typed: it removes the capitalisation the
+// template's text box would apply, both the box's and the per-range attributes
+// ProPresenter actually applies it from.
+func clearCapitalization(attrs *pb.Graphics_Text_Attributes) {
+	if attrs == nil {
+		return
+	}
+	attrs.Capitalization = pb.Graphics_Text_Attributes_CAPITALIZATION_NONE
+	attrs.CustomAttributes = nil
+}
+
 // labelColor returns the colour of the slide action's own label, so a style
 // captured from a .pro keeps the label colours its slides were given there.
 // A label with no colour (ProPresenter stores those as fully transparent)
@@ -431,7 +442,9 @@ func BuildSlides(st *style.Profile, entries []parse.Entry, name string, opt Slid
 			return 0, err
 		}
 		els[0].Text.RtfData = data
-		fitCustomAttributes(els[0].Text.Attributes, text)
+		// Titles, points and keywords are sentence case, so the template's
+		// ALL CAPS must not turn them back into capitals.
+		clearCapitalization(els[0].Text.Attributes)
 		return finish(tmpl, action, role), nil
 	}
 

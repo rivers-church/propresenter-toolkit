@@ -53,8 +53,56 @@ download a `.pro`. There are two modes:
   Verse numbers printed inside a passage (`…thirty thousand. 2 He and all…`)
   are removed when they are the next verse of the reference, in order.
 
-  A page counter on a line of its own (`1 of 3`) is ignored. Lines that match
-  none of these are shown as warnings, never guessed at.
+  **Sources above or below the text.** A reference or an author may come
+  *before* its text (as in the table) or *after* it, the way it will sit on the
+  slide. Both work, and one outline can use both:
+
+  ```
+  In those days there was no king in Israel…
+  Judges 21:25 NIV
+
+  Apostasy and Anarchy go together.
+  Warren Wiersbe
+  ```
+
+  Each source line decides for itself. One at the end of a paragraph, with the
+  text directly above it, takes that text; one with its text directly below it
+  keeps it. This needs paragraphs a blank line apart. Where a line alone can't
+  tell (text on both sides), the outline as a whole decides: it counts as
+  written the "below" way when more of its references have their text above
+  than below. In the "below" way:
+  - an author ends a paragraph of text. After a quotation in quote marks it
+    is one word (`Anonymous`) or a few capitalised words (`Warren Wiersbe`).
+    Without quote marks it is two to four capitalised words, and only in an
+    outline that mostly puts sources below, in a paragraph of its own. A
+    wrapped heading ending in capitals is not mistaken for one;
+  - `Truth` under its text is a Truth slide;
+  - a paragraph of its own that matches none of the labels (`Pray`, or a note
+    about a picture) is shown as a warning instead of being added to the
+    label above it.
+
+  A reference may list verses with `&` (`Judges 2:7 & 10 NIV`). A page counter
+  on a line of its own (`1 of 3`) is ignored, and so is a date on the line
+  under `Title:`.
+
+  **`ALTAR CALL`** on a line of its own is the pastor's cue: it is not a
+  slide, and nothing after it is read. A note may follow it after a colon,
+  dash or bracket (`ALTAR CALL - invite people forward`); a sentence that
+  merely starts with the words is not the cue.
+
+  **Sentence case.** Title, Point, Truth and the other keyword slides are
+  always written in sentence case ("We develop partial obedience"), whether
+  the notes have them in capitals, in Title Case or already in sentences.
+  "I", acronyms (NIV) and God, Jesus, Christ, the Lord and the Holy Spirit keep
+  their capitals, and so do names the notes capitalise in the middle of a
+  sentence elsewhere (Israel in a verse, the book in a reference, a quoted
+  author), because a heading in capitals can't show them. Ordinary words a
+  verse capitalises inside a title ("the Most Holy Place") are not taken for
+  names. A name that appears only in a heading in capitals is lowercased, and
+  a Title Case "His" loses its capital. The style's ALL CAPS setting for these slides is not applied, so
+  they show as written; scripture and quotes are left as typed.
+
+  Lines that match none of the labels are shown as warnings, never guessed at.
 
 On the review page, **Text colour** takes a hex code (`#FFFF00`, `FFFF00` or
 `#FF0`) and uses it instead of the style's normal text colour, which is white
